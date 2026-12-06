@@ -13,6 +13,8 @@ import {
 const MAX_ENTRIES = 10_000;
 
 export class MoviePilotClient {
+  private storages?: { id: string; type: string }[];
+
   constructor(
     private readonly settings: Omit<MoviePilotSettings, "token">,
     private readonly token: string,
@@ -58,19 +60,24 @@ export class MoviePilotClient {
     return { data: parsed.data.data, headers: response.headers };
   }
 
-  async test(): Promise<{ storage: string }> {
-    const { data } = await this.request("storage/options");
-    const options = moviePilotOptionsSchema.parse(data);
-    if (!options.some((option) => option.type === this.settings.storage))
-      throw new Error("MoviePilot 的 u115 存储不可用");
-    return { storage: this.settings.storage };
+  async test(reference: string = this.settings.storage): Promise<{ storage: string }> {
+    if (!this.storages) {
+      const { data } = await this.request("storage/options");
+      this.storages = moviePilotOptionsSchema.parse(data);
+    }
+    const matches = this.storages.filter(
+      (option) => option.type === this.settings.storage && (option.id === reference || option.type === reference),
+    );
+    if (!matches.length) throw new Error(`MoviePilot 的 u115 存储实例不可用：${JSON.stringify(reference)}`);
+    if (matches.length !== 1) throw new Error("MoviePilot 配置了多个 u115 存储实例，无法自动选择");
+    return { storage: matches[0].id };
   }
 
   async list(directory: MoviePilotFile): Promise<MoviePilotFile[]> {
-    if (directory.storage !== this.settings.storage || directory.type !== "dir")
-      throw new Error("MoviePilot 目录身份无效");
+    if (directory.type !== "dir") throw new Error("MoviePilot 目录身份无效");
+    const { storage } = await this.test(directory.storage);
     // MoviePilot 先读取整个目录再切片；一次读取避免跨页混用不同时间的目录结果。
-    const response = await this.request("storage/list", directory, "?sort=name");
+    const response = await this.request("storage/list", { ...directory, storage }, "?sort=name");
     const items = moviePilotFilesSchema.parse(response.data);
     const total = response.headers.get("X-Total-Count");
     const count = response.headers.get("X-Result-Count");
@@ -94,10 +101,8 @@ export class MoviePilotClient {
     for (const item of items) {
       const itemPath = item.path.replace(/\/$/u, "");
       const problems: string[] = [];
-      if (item.storage !== directory.storage)
-        problems.push(
-          `存储类型不匹配（预期=${JSON.stringify(directory.storage)}，实际=${JSON.stringify(item.storage)}）`,
-        );
+      if (item.storage !== storage)
+        problems.push(`存储实例不匹配（预期=${JSON.stringify(storage)}，实际=${JSON.stringify(item.storage)}）`);
       if (item.parent_fileid !== directory.fileid)
         problems.push(
           `父目录 ID 不匹配（预期=${JSON.stringify(directory.fileid)}，实际=${JSON.stringify(item.parent_fileid ?? null)}）`,
@@ -123,8 +128,10 @@ export class MoviePilotClient {
     return items;
   }
 
-  async resolveRoot(): Promise<{ root: MoviePilotFile; ancestors: MoviePilotFile[] }> {
-    let directory: MoviePilotFile = { storage: this.settings.storage, path: "/", type: "dir", fileid: "0" };
+  async resolveRoot(
+    reference: string = this.settings.storage,
+  ): Promise<{ root: MoviePilotFile; ancestors: MoviePilotFile[] }> {
+    let directory: MoviePilotFile = { storage: reference, path: "/", type: "dir", fileid: "0" };
     const ancestors: MoviePilotFile[] = [];
     for (const part of path.posix.normalize(this.settings.rootPath).split("/").filter(Boolean)) {
       const matches = (await this.list(directory)).filter((item) => item.type === "dir" && item.name === part);
@@ -140,7 +147,7 @@ export class MoviePilotClient {
     connection: MoviePilotConnection,
   ): Promise<Map<string, { target: MoviePilotFile; ancestors: MoviePilotFile[] }[]>> {
     this.options.onProgress?.(`开始建立 115 来源索引：${connection.rootPath}`);
-    const resolved = await this.resolveRoot();
+    const resolved = await this.resolveRoot(connection.root.storage);
     if (resolved.root.fileid !== connection.root.fileid)
       throw new Error("MoviePilot 允许访问的根目录身份已变化，请重新连接并绑定");
     const queue = [{ directory: resolved.root, ancestors: resolved.ancestors }];
@@ -173,7 +180,6 @@ export class MoviePilotClient {
   async verify(connection: MoviePilotConnection, binding: StrmCloudBinding): Promise<MoviePilotFile | undefined> {
     if (
       binding.connectionId !== connection.id ||
-      binding.target.storage !== connection.storage ||
       !binding.ancestors.some(
         (item) =>
           item.fileid === connection.root.fileid &&
@@ -182,7 +188,11 @@ export class MoviePilotClient {
       )
     )
       throw new Error("MoviePilot 来源绑定已变化");
-    let directory: MoviePilotFile = { storage: connection.storage, path: "/", type: "dir", fileid: "0" };
+    const { storage } = await this.test(connection.root.storage);
+    for (const item of [binding.target, ...binding.ancestors]) {
+      if ((await this.test(item.storage)).storage !== storage) throw new Error("MoviePilot 来源绑定的存储实例已变化");
+    }
+    let directory: MoviePilotFile = { storage, path: "/", type: "dir", fileid: "0" };
     for (const ancestor of binding.ancestors) {
       const matches = (await this.list(directory)).filter(
         (item) => item.type === "dir" && item.fileid === ancestor.fileid && item.path === ancestor.path,
@@ -206,15 +216,9 @@ export class MoviePilotClient {
   }
 
   async deleteFile(file: MoviePilotFile): Promise<void> {
-    if (
-      file.type !== "file" ||
-      file.storage !== this.settings.storage ||
-      !file.fileid ||
-      !file.parent_fileid ||
-      !file.pickcode ||
-      file.size == null
-    )
+    if (file.type !== "file" || !file.fileid || !file.parent_fileid || !file.pickcode || file.size == null)
       throw new Error("MoviePilot 删除操作需要已核验的文件身份");
-    await this.request("storage/delete", file);
+    const { storage } = await this.test(file.storage);
+    await this.request("storage/delete", { ...file, storage });
   }
 }

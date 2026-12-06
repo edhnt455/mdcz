@@ -36,7 +36,7 @@ export const moviePilotFileSchema = z.object({
 });
 
 export const moviePilotEnvelopeSchema = z.object({ success: z.boolean(), message: z.string(), data: z.unknown() });
-export const moviePilotOptionsSchema = z.array(z.object({ type: z.string() }));
+export const moviePilotOptionsSchema = z.array(z.object({ id: z.string().min(1), type: z.string().min(1) }));
 export const moviePilotFilesSchema = z.array(moviePilotFileSchema);
 
 export type MoviePilotSettings = z.infer<typeof moviePilotSettingsSchema>;

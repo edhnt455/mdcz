@@ -24,6 +24,7 @@ import { EmbyDeletionService } from "./embyDeletionService";
 import { readStrmBinding, StrmDeletionService } from "./strmDeletionService";
 
 const cleanups: (() => Promise<void>)[] = [];
+const storageId = "storage-8e3066cec5195687be28fc5f90bb2cbe";
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
@@ -63,7 +64,7 @@ const fixture = async (mode: "off" | "delete" | "observe" = "delete", cloud = fa
   taskEvents.subscribe(notifications);
   const invalidateAvailability = vi.fn();
   const cloudFile: MoviePilotFile = {
-    storage: "u115",
+    storage: storageId,
     type: "file",
     path: "/Media/AV/original.mp4",
     name: "original.mp4",
@@ -73,7 +74,7 @@ const fixture = async (mode: "off" | "delete" | "observe" = "delete", cloud = fa
     size: 123456,
   };
   const media: MoviePilotFile = {
-    storage: "u115",
+    storage: storageId,
     type: "dir",
     path: "/Media/",
     name: "Media",
@@ -81,7 +82,7 @@ const fixture = async (mode: "off" | "delete" | "observe" = "delete", cloud = fa
     parent_fileid: "0",
   };
   const av: MoviePilotFile = {
-    storage: "u115",
+    storage: storageId,
     type: "dir",
     path: "/Media/AV/",
     name: "AV",
@@ -101,8 +102,9 @@ const fixture = async (mode: "off" | "delete" | "observe" = "delete", cloud = fa
     expect(url.origin).toBe("https://mp.test");
     expect(new Headers(init?.headers).get("X-API-KEY")).toBe("test-mp-token");
     if (url.pathname.endsWith("/storage/options"))
-      return Response.json({ success: true, message: "", data: [{ type: "u115", name: "115" }] });
+      return Response.json({ success: true, message: "", data: [{ id: storageId, type: "u115", name: "115" }] });
     const body = JSON.parse(String(init?.body)) as MoviePilotFile;
+    expect(body.storage).toBe(storageId);
     if (url.pathname.endsWith("/storage/delete")) {
       remote.deleteCalls++;
       expect(remote.files).toContainEqual(body);
@@ -591,6 +593,13 @@ describe("copy STRM deep deletion", () => {
     await writeFile(unrelatedSource, "replaced-resource");
     const broken = await f.service.accept(f.notification("unrelated.strm", { Event: "deep.delete" }));
     const accepted = await f.service.accept(f.event);
+    f.repository().update(accepted.id, {
+      snapshotJson: JSON.stringify({
+        ...original,
+        target: { ...original.target, storage: "u115" },
+        ancestors: original.ancestors.map((item) => ({ ...item, storage: "u115" })),
+      }),
+    });
     expect(await f.service.accept({ ...f.event, Date: new Date(f.now + 1_000).toISOString() })).toMatchObject({
       id: accepted.id,
       duplicate: true,

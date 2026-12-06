@@ -74,7 +74,7 @@ async function fixture(shared = false) {
     ],
   });
   const cloudRoot: MoviePilotFile = {
-    storage: "u115",
+    storage: "storage-8e3066cec5195687be28fc5f90bb2cbe",
     type: "dir",
     path: "/AV/",
     name: "AV",
@@ -82,7 +82,7 @@ async function fixture(shared = false) {
     parent_fileid: "0",
   };
   const files: MoviePilotFile[] = ["old", "new"].map((id, index) => ({
-    storage: "u115",
+    storage: cloudRoot.storage,
     type: "file",
     path: `/AV/${id}.mp4`,
     name: `${id}.mp4`,
@@ -101,8 +101,10 @@ async function fixture(shared = false) {
   };
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const endpoint = new URL(String(url)).pathname;
-    if (endpoint.endsWith("/options")) return Response.json({ success: true, message: "", data: [{ type: "u115" }] });
+    if (endpoint.endsWith("/options"))
+      return Response.json({ success: true, message: "", data: [{ id: cloudRoot.storage, type: "u115" }] });
     const body = JSON.parse(String(init?.body)) as MoviePilotFile;
+    expect(body.storage).toBe(cloudRoot.storage);
     if (endpoint.endsWith("/delete")) {
       await remote.beforeDelete?.();
       if (remote.reject) return Response.json({ success: false, message: "denied", data: null });

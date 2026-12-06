@@ -20,6 +20,7 @@ import { PendingDeletionService } from "./pendingDeletionService";
 import type { ServerPersistenceService } from "./persistenceService";
 
 const cleanups: (() => Promise<void>)[] = [];
+const storageId = "storage-8e3066cec5195687be28fc5f90bb2cbe";
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
@@ -50,7 +51,7 @@ async function fixture(filename = "ABC-123.strm") {
   const id = pending.list()[0].id;
   const configuration = structuredClone(defaultConfiguration);
   const cloudRoot: MoviePilotFile = {
-    storage: "u115",
+    storage: storageId,
     type: "dir",
     path: "/AV/",
     name: "AV",
@@ -58,7 +59,7 @@ async function fixture(filename = "ABC-123.strm") {
     parent_fileid: "0",
   };
   const target: MoviePilotFile = {
-    storage: "u115",
+    storage: storageId,
     type: "file",
     path: "/AV/source.mp4",
     fileid: "115-file",
@@ -76,8 +77,10 @@ async function fixture(filename = "ABC-123.strm") {
   };
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const endpoint = new URL(String(url)).pathname;
-    if (endpoint.endsWith("/options")) return Response.json({ success: true, message: "", data: [{ type: "u115" }] });
+    if (endpoint.endsWith("/options"))
+      return Response.json({ success: true, message: "", data: [{ id: storageId, type: "u115" }] });
     const body = JSON.parse(String(init?.body)) as MoviePilotFile;
+    expect(body.storage).toBe(storageId);
     if (endpoint.endsWith("/delete")) {
       await remote.beforeDelete?.();
       if (remote.reject) return Response.json({ success: false, message: "denied", data: null });
@@ -215,7 +218,7 @@ test.each([
     });
   } else {
     f.remote.files.push({
-      storage: "u115",
+      storage: storageId,
       type: "dir",
       path: "/AV/Unrelated/",
       name: "Unrelated",
@@ -311,7 +314,7 @@ test.each([
     for (const reason of ["expired", "missing", "connection"]) {
       const code = `next-${reason}`;
       f.remote.files.push({
-        storage: "u115",
+        storage: storageId,
         type: "file",
         fileid: code,
         pickcode: code,

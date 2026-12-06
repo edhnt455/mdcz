@@ -67,8 +67,8 @@ export class StrmDeletionService {
     const connection = this.readSettings().moviePilot;
     if (!connection) throw new Error("请先配置 MoviePilot");
     const client = this.client(connection);
-    const result = await client.test();
-    if ((await client.resolveRoot()).root.fileid !== connection.root.fileid)
+    const result = await client.test(connection.root.storage);
+    if ((await client.resolveRoot(connection.root.storage)).root.fileid !== connection.root.fileid)
       throw new Error("MoviePilot 根目录身份已变化，请重新连接并绑定");
     return result;
   }
