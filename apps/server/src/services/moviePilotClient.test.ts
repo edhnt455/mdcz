@@ -56,21 +56,26 @@ describe("MoviePilot storage contract", () => {
   });
 
   it("accepts only complete, typed directory snapshots without pagination", async () => {
-    for (const scenario of [
-      "complete",
-      "empty",
-      "missing total",
-      "missing count",
-      "invalid total",
-      "invalid count",
-      "truncated",
-      "paginated",
-      "over limit",
-      "duplicate identity",
-      "wrong parent",
-      "numeric identity",
-      "business failure",
-    ]) {
+    for (const [scenario, expectedError] of [
+      ["complete", undefined],
+      ["empty", undefined],
+      ["missing total", undefined],
+      ["missing count", undefined],
+      ["invalid total", undefined],
+      ["invalid count", undefined],
+      ["truncated", undefined],
+      ["paginated", undefined],
+      ["over limit", "10000 项扫描上限"],
+      ["duplicate identity", "目录返回重复文件 ID"],
+      ["wrong parent", `父目录 ID 不匹配（预期="${directory.fileid}"，实际="other-root"）`],
+      ["missing parent", `父目录 ID 不匹配（预期="${directory.fileid}"，实际=null）`],
+      ["wrong storage", '存储类型不匹配（预期="u115"，实际="local"）'],
+      ["invalid path", "文件路径不合法"],
+      ["wrong path", "文件路径不属于查询目录"],
+      ["numeric identity", undefined],
+      ["business failure", undefined],
+      ["upstream failure", `MoviePilot storage/list ${directory.path}：HTTP 503`],
+    ] as const) {
       const fetcher = vi.fn<typeof fetch>(async (input, init) => {
         const url = new URL(String(input));
         expect(url.pathname).toBe("/api/v1/storage/list");
@@ -83,6 +88,10 @@ describe("MoviePilot storage contract", () => {
         const data = structuredClone(scenario === "empty" ? [] : files);
         if (scenario === "duplicate identity") data[200] = files[0];
         if (scenario === "wrong parent") data[0].parent_fileid = "other-root";
+        if (scenario === "missing parent") data[0].parent_fileid = null;
+        if (scenario === "wrong storage") data[0].storage = "local";
+        if (scenario === "invalid path") data[0].path = "/Media/AV/../video.mp4";
+        if (scenario === "wrong path") data[0].path = "/Media/Other/video.mp4";
         if (scenario === "numeric identity") Object.assign(data[0], { fileid: Number(files[0].fileid) });
         const headers: Record<string, string> = {
           "X-Total-Count": String(data.length),
@@ -95,7 +104,10 @@ describe("MoviePilot storage contract", () => {
         if (scenario === "truncated") headers["X-Total-Count"] = String(data.length + 1);
         if (scenario === "over limit") headers["X-Total-Count"] = "10001";
         if (scenario === "paginated") headers["X-Page"] = "1";
-        return Response.json({ success: scenario !== "business failure", message: "", data }, { headers });
+        return Response.json(
+          { success: scenario !== "business failure", message: "", data },
+          { headers, status: scenario === "upstream failure" ? 503 : 200 },
+        );
       });
       const client = new MoviePilotClient(
         { baseUrl: "https://mp.test", storage: "u115", rootPath: "/Media/AV" },
@@ -105,9 +117,13 @@ describe("MoviePilot storage contract", () => {
       if (scenario === "complete" || scenario === "empty") {
         expect(await client.list(directory)).toEqual(scenario === "empty" ? [] : files);
       } else {
-        await expect(client.list(directory)).rejects.toThrow(
-          scenario === "over limit" ? "10000 项扫描上限" : undefined,
-        );
+        const listing = client.list(directory);
+        await expect(listing).rejects.toThrow(expectedError);
+        if (expectedError && scenario !== "over limit" && scenario !== "upstream failure") {
+          await expect(listing).rejects.toThrow(`查询目录="${directory.path}"（ID="${directory.fileid}"）`);
+          await expect(listing).rejects.toThrow(`（ID="${files[0].fileid}"）`);
+          await expect(listing).rejects.not.toThrow("test-token");
+        }
       }
       expect(fetcher).toHaveBeenCalledOnce();
     }

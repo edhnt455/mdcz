@@ -44,7 +44,7 @@ export class MoviePilotClient {
       if (signal.aborted) throw new Error(`MoviePilot ${label}：请求超时或操作已取消`);
       throw new Error(`MoviePilot ${endpoint}：连接失败或响应丢失`);
     }
-    if (!response.ok) throw new Error(`MoviePilot ${endpoint}：HTTP ${response.status}`);
+    if (!response.ok) throw new Error(`MoviePilot ${label}：HTTP ${response.status}`);
     let bodyData: unknown;
     try {
       bodyData = await response.json();
@@ -89,20 +89,35 @@ export class MoviePilotClient {
       throw new Error(
         `MoviePilot 未返回可核验的完整目录：${directory.path}（总数=${total ?? "缺失"}，返回数=${count ?? "缺失"}，实际=${items.length}）；请检查 MoviePilot 版本及代理是否保留数量响应头`,
       );
+    const directoryPath = path.posix.normalize(directory.path).replace(/\/$/u, "") || "/";
     const seen = new Set<string>();
     for (const item of items) {
       const itemPath = item.path.replace(/\/$/u, "");
+      const problems: string[] = [];
+      if (item.storage !== directory.storage)
+        problems.push(
+          `存储类型不匹配（预期=${JSON.stringify(directory.storage)}，实际=${JSON.stringify(item.storage)}）`,
+        );
+      if (item.parent_fileid !== directory.fileid)
+        problems.push(
+          `父目录 ID 不匹配（预期=${JSON.stringify(directory.fileid)}，实际=${JSON.stringify(item.parent_fileid ?? null)}）`,
+        );
       if (
-        item.storage !== directory.storage ||
-        item.parent_fileid !== directory.fileid ||
         !itemPath.startsWith("/") ||
         itemPath.includes("\\") ||
         itemPath.includes("\0") ||
-        itemPath.split("/").some((part) => part === "." || part === "..") ||
-        path.posix.dirname(itemPath) !== (path.posix.normalize(directory.path).replace(/\/$/u, "") || "/") ||
-        seen.has(item.fileid)
+        itemPath.split("/").some((part) => part === "." || part === "..")
       )
-        throw new Error("无法核验 MoviePilot 目录归属或文件身份");
+        problems.push("文件路径不合法");
+      if (path.posix.dirname(itemPath) !== directoryPath)
+        problems.push(
+          `文件路径不属于查询目录（预期父目录=${JSON.stringify(directoryPath)}，实际父目录=${JSON.stringify(path.posix.dirname(itemPath))}）`,
+        );
+      if (seen.has(item.fileid)) problems.push("目录返回重复文件 ID");
+      if (problems.length)
+        throw new Error(
+          `无法核验 MoviePilot 目录归属或文件身份：${problems.join("；")}；查询目录=${JSON.stringify(directory.path)}（ID=${JSON.stringify(directory.fileid)}），返回项=${JSON.stringify(item.path)}（ID=${JSON.stringify(item.fileid)}）`,
+        );
       seen.add(item.fileid);
     }
     return items;
