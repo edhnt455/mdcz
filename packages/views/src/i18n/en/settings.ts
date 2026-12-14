@@ -353,6 +353,8 @@ export const settings = {
       [Website.HEYZO]: "HEYZO official metadata. Uses HEYZO codes and does not require a login.",
       [Website.FC2]:
         "Official FC2 product pages; seller names and release info are highly reliable. Good for FC2 codes, but can't handle delisted titles.",
+      [Website.JAVMANIA]: "Additional source for independent studios.",
+      [Website.FC2CMADB]: "FC2 titles, sellers, tags, runtime and covers.",
       [Website.FC2HUB]:
         "FC2 aggregator that actively fills in titles, runtime and ratings; one of the main sources for FC2 codes.",
       [Website.PPVDATABANK]:

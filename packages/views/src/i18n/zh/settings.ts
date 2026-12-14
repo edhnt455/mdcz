@@ -320,6 +320,8 @@ export const settings: Messages["settings"] = {
       caribbeancom: "Caribbeancom 官方元数据，使用 CARIB 番号，无需登录。",
       heyzo: "HEYZO 官方元数据，使用 HEYZO 番号，无需登录。",
       fc2: "FC2 官方商品页，卖家名与官方发行信息可信度高，适合 FC2 编号；无法作用于已下架作品。",
+      javmania: "补充无官方数据源的无码片商信息。",
+      fc2cmadb: "补充 FC2 标题、卖家、标签、时长和封面。",
       fc2hub: "FC2 聚合源，标题、时长、评分等补充较积极，适合作为 FC2 编号的主抓取来源之一。",
       ppvdatabank: "FC2 补充库，常用于回填卖家、日期、封面和样品图，适合作为 FC2 兜底来源。",
       sokmil: "偏写真/gravure 和特定配信内容补充；不建议作为通用主来源。",

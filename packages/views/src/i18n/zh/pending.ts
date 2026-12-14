@@ -200,6 +200,9 @@ export const pending: Messages["pending"] = {
   deleting: "正在提交…",
   deleteWorking: "正在提交删除任务，执行进度可在工作台查看。",
   deleted: "已删除 STRM 和 115 源文件",
+  copyAsIs: "原样复制",
+  copyConfirm: "保留原目录结构复制 STRM 并入库？不会生成 NFO 或覆盖现有文件。",
+  copied: "已复制并入库",
   ignoreConfirm: "从待处理列表移除这个文件？文件本身保持不变。",
   confirmTypes: {
     umr: "破解",

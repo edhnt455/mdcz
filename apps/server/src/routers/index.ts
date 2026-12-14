@@ -2,7 +2,7 @@ import { MediaDirectoryUnavailableError, MediaLibrarySettingsError, toMediaLibra
 import { ScrapeRunnerError } from "@mdcz/runtime/scrape";
 import { containsStrmFiles } from "@mdcz/runtime/scrape/utils/strm";
 import { notificationsSchema } from "@mdcz/shared/config";
-import { deletionJobInputSchema } from "@mdcz/shared/deletions";
+import { deletionBatchInputSchema, deletionJobInputSchema } from "@mdcz/shared/deletions";
 import { embyDeletionSettingsSchema } from "@mdcz/shared/embyDeletion";
 import { libraryEditStartInputSchema } from "@mdcz/shared/libraryEdit";
 import {
@@ -33,6 +33,7 @@ import {
   configUpdateInputSchema,
   crawlerProbeSiteConnectivityInputSchema,
   fileActionInputSchema,
+  fileCheckInputSchema,
   libraryAvailabilityInputSchema,
   libraryDeleteInputSchema,
   libraryDetailInputSchema,
@@ -220,6 +221,12 @@ export const appRouter = t.router({
     retry: protectedProcedure
       .input(deletionJobInputSchema)
       .mutation(({ ctx, input }) => ctx.services.deletions.retry(input.id)),
+    retryBatch: protectedProcedure
+      .input(deletionBatchInputSchema)
+      .mutation(({ ctx, input }) => ctx.services.deletions.retryBatch(input.ids)),
+    deleteBatch: protectedProcedure
+      .input(deletionBatchInputSchema)
+      .mutation(({ ctx, input }) => ctx.services.deletions.deleteBatch(input.ids)),
   }),
   library: t.router({
     edit: t.router({
@@ -240,6 +247,9 @@ export const appRouter = t.router({
     matches: protectedProcedure
       .input(libraryMatchesInputSchema)
       .query(async ({ ctx, input }) => await ctx.services.library.matches(input)),
+    checkFiles: protectedProcedure
+      .input(fileCheckInputSchema)
+      .mutation(({ ctx, input }) => ctx.services.library.checkFiles(input)),
     summary: protectedProcedure
       .input(librarySummaryInputSchema)
       .query(async ({ ctx, input }) => await ctx.services.library.summary(input)),
@@ -334,6 +344,10 @@ export const appRouter = t.router({
     confirmUncensored: protectedProcedure
       .input(pendingConfirmUncensoredInputSchema)
       .mutation(async ({ ctx, input }) => await ctx.services.pending.confirmUncensored(input)),
+    copyAsIs: protectedProcedure.input(pendingIdInputSchema).mutation(async ({ ctx, input }) => {
+      await ctx.services.pending.copyAsIs(input.id);
+      return { success: true as const };
+    }),
     ignore: protectedProcedure.input(pendingIdInputSchema).mutation(async ({ ctx, input }) => {
       await ctx.services.pending.ignore(input.id);
       return { success: true as const };

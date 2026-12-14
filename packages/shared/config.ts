@@ -26,6 +26,7 @@ const DEFAULT_SITES: Website[] = [
   Website.DAHLIA,
   Website.FC2,
   Website.FC2HUB,
+  Website.FC2CMADB,
   Website.PPVDATABANK,
   Website.JAVDB,
   Website.JAVBUS,
@@ -38,6 +39,7 @@ const DEFAULT_SITES: Website[] = [
   Website.CARIBBEANCOM,
   Website.HEYZO,
   Website.R18_DEV,
+  Website.JAVMANIA,
 ];
 
 /** Stable catalog order. Sites missing from a saved list are appended in this order. */
@@ -62,6 +64,8 @@ export const SCRAPE_SITE_CATALOG = [
   Website.TENMUSUME,
   Website.CARIBBEANCOM,
   Website.HEYZO,
+  Website.JAVMANIA,
+  Website.FC2CMADB,
   Website.FC2,
   Website.FC2HUB,
   Website.PPVDATABANK,
@@ -468,6 +472,7 @@ const fieldPrioritiesSchema = z.object({
       Website.AVWIKIDB,
       Website.FC2HUB,
       Website.FC2,
+      Website.FC2CMADB,
       Website.JAVDB,
       Website.JAVBUS,
       Website.JAV321,
@@ -504,6 +509,7 @@ const fieldPrioritiesSchema = z.object({
       Website.AVWIKIDB,
       Website.FC2,
       Website.FC2HUB,
+      Website.FC2CMADB,
       Website.JAVDB,
       Website.JAVBUS,
     ]),
@@ -516,6 +522,7 @@ const fieldPrioritiesSchema = z.object({
       Website.AVWIKIDB,
       Website.FC2,
       Website.FC2HUB,
+      Website.FC2CMADB,
       Website.JAVDB,
       Website.JAVBUS,
     ]),
@@ -528,6 +535,7 @@ const fieldPrioritiesSchema = z.object({
       Website.AVWIKIDB,
       Website.FC2,
       Website.FC2HUB,
+      Website.FC2CMADB,
       Website.JAVDB,
       Website.JAVBUS,
     ]),
@@ -551,13 +559,22 @@ const fieldPrioritiesSchema = z.object({
       Website.AVWIKIDB,
       Website.FC2,
       Website.FC2HUB,
+      Website.FC2CMADB,
       Website.JAVDB,
       Website.JAVBUS,
     ]),
   director: z.array(z.enum(Website)).default([Website.AVBASE, Website.DMM, Website.JAVDB, Website.AVWIKIDB]),
   publisher: z
     .array(z.enum(Website))
-    .default([Website.AVBASE, Website.DMM, Website.AVWIKIDB, Website.FC2, Website.FC2HUB, Website.JAVDB]),
+    .default([
+      Website.AVBASE,
+      Website.DMM,
+      Website.AVWIKIDB,
+      Website.FC2,
+      Website.FC2HUB,
+      Website.FC2CMADB,
+      Website.JAVDB,
+    ]),
   series: z
     .array(z.enum(Website))
     .default([Website.AVBASE, Website.DMM, Website.JAVDB, Website.JAVBUS, Website.AVWIKIDB]),
@@ -569,10 +586,13 @@ const fieldPrioritiesSchema = z.object({
       Website.AVWIKIDB,
       Website.FC2,
       Website.FC2HUB,
+      Website.FC2CMADB,
       Website.JAVDB,
       Website.JAVBUS,
     ]),
-  durationSeconds: z.array(z.enum(Website)).default([Website.AVBASE, Website.DMM_TV, Website.AVWIKIDB, Website.FC2HUB]),
+  durationSeconds: z
+    .array(z.enum(Website))
+    .default([Website.AVBASE, Website.DMM_TV, Website.AVWIKIDB, Website.FC2HUB, Website.FC2CMADB]),
   rating: z.array(z.enum(Website)).default([Website.DMM_TV, Website.DMM, Website.FC2HUB, Website.JAVDB]),
   trailer_url: z.array(z.enum(Website)).default([Website.DMM_TV, Website.DMM, Website.JAVBUS, Website.AVWIKIDB]),
 });
@@ -601,6 +621,26 @@ const aggregationSchema = z
     }
   });
 
+export const mappingFields = ["genres", "studio", "publisher", "director", "series"] as const;
+const nameMappingsSchema = z
+  .array(
+    z.object({
+      field: z.enum(mappingFields),
+      name: z.string().trim().min(1),
+      aliases: z.array(z.string().trim().min(1)),
+    }),
+  )
+  .superRefine((rules, ctx) => {
+    const keys = new Map<string, number>();
+    for (const [index, rule] of rules.entries()) {
+      for (const text of [rule.name, ...rule.aliases]) {
+        const key = `${rule.field}:${normalizeActorName(text)}`;
+        if (keys.has(key) && keys.get(key) !== index)
+          ctx.addIssue({ code: "custom", message: "actorAliasConflict", path: [index, "aliases"] });
+        keys.set(key, index);
+      }
+    }
+  });
 export const configurationSchema = z
   .object({
     libraries: mediaLibrariesConfigSchema.default([]),
@@ -609,6 +649,7 @@ export const configurationSchema = z
     naming: namingSchema.default(() => namingSchema.parse({})),
     translate: translateSchema.default(() => translateSchema.parse({})),
     download: downloadSchema.default(() => downloadSchema.parse({})),
+    nameMappings: nameMappingsSchema.default([]),
     personSync: personSyncSchema.default(() => personSyncSchema.parse({})),
     jellyfin: jellyfinSchema.default(() => jellyfinSchema.parse({})),
     emby: embySchema.default(() => embySchema.parse({})),
@@ -654,6 +695,8 @@ export const SITE_HOMEPAGE_URLS = {
   [Website.FALENO]: "https://faleno.jp",
   [Website.FANTIA]: "https://fantia.jp",
   [Website.FC2]: "https://adult.contents.fc2.com",
+  [Website.FC2CMADB]: "https://fc2cmadb.com",
+  [Website.JAVMANIA]: "https://www.jav-mania.net",
   [Website.FC2HUB]: "https://javten.com",
   [Website.H0930]: "https://www.h0930.com",
   [Website.H4610]: "https://www.h4610.com",

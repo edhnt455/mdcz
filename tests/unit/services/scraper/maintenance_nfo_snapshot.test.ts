@@ -51,17 +51,7 @@ describe("maintenance NFO snapshot identifiers", () => {
       </movie>
     `);
 
+    expect(parseNfoSnapshot("<movie><title>Jellyfin</title></movie>").crawlerData.number).toBe("");
     expect(parsed.crawlerData).toMatchObject({ number: "DMM-001", website: Website.DMM });
-  });
-
-  it("rejects NFO files without a reliable number", () => {
-    expect(() =>
-      parseNfoSnapshot(`
-        <movie>
-          <title>No Number</title>
-          <javdbid>source-id</javdbid>
-        </movie>
-      `),
-    ).toThrow("NFO 缺少番号");
   });
 });

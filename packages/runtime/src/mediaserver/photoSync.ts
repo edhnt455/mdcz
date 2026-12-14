@@ -131,7 +131,11 @@ export const runMediaServerPhotoSync = async <TPerson>(
     onError: (person, error) => {
       const actorName = options.getPersonName(person).trim() || options.getPersonName(person);
       const status = error instanceof MediaServerServiceError ? error.status : getHttpStatus(error);
-      if ((stage === "上传照片" || stage === "检查当前照片") && (status === 401 || status === 403)) throw error;
+      if (
+        (stage === "上传照片" || stage === "检查当前照片") &&
+        (status === 401 || status === 403 || status === 429 || (status !== undefined && status >= 500))
+      )
+        throw error;
       failures.push({
         personId: options.getPersonId(person),
         name: actorName,

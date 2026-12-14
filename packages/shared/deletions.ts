@@ -3,6 +3,12 @@ import { z } from "./zod";
 
 export const deletionJobInputSchema = z.object({ id: z.string().min(1) });
 export type DeletionJobInput = z.infer<typeof deletionJobInputSchema>;
+export const deletionBatchInputSchema = z.object({ ids: z.array(z.string().min(1)).min(1) });
+export type DeletionBatchInput = z.infer<typeof deletionBatchInputSchema>;
+export interface DeletionBatchResult {
+  processed: string[];
+  failed: { id: string; error: string }[];
+}
 export type DeletionJobStep = EmbyDeletionStep | "retrying";
 export type DeletionJobStatus =
   | "pending"
@@ -49,3 +55,5 @@ export interface DeletionRetryResponse {
 }
 
 export const isOpenDeletionJob = (job: DeletionJob): boolean => job.status !== "completed" && job.status !== "ignored";
+export const canDeleteDeletionJob = (job: DeletionJob): boolean =>
+  ["needs_review", "paused", "completed", "ignored"].includes(job.status);

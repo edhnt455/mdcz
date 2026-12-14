@@ -115,6 +115,7 @@ export const fetchMediaServerPersons = async <TPerson, TError extends MediaServe
   try {
     const response = await options.networkClient.getJson<unknown>(url, {
       useProxy: options.configuration[options.serverKey].useProxy,
+      timeout: options.configuration.network.timeout * 1000,
       headers: buildMediaServerHeaders(options.configuration, options.serverKey, {
         accept: "application/json",
       }),
@@ -145,6 +146,7 @@ export const fetchMediaServerItemDetail = async <
   try {
     return await options.networkClient.getJson<TDetail>(url, {
       useProxy: options.configuration[options.serverKey].useProxy,
+      timeout: options.configuration.network.timeout * 1000,
       headers: buildMediaServerHeaders(options.configuration, options.serverKey, {
         accept: "application/json",
       }),
@@ -172,6 +174,7 @@ export const fetchMediaServerResolvedUserId = async <TError extends MediaServerS
   try {
     response = await options.networkClient.getJson<unknown>(url, {
       useProxy: options.configuration[options.serverKey].useProxy,
+      timeout: options.configuration.network.timeout * 1000,
       headers: buildMediaServerHeaders(options.configuration, options.serverKey, {
         accept: "application/json",
       }),
@@ -229,6 +232,7 @@ export const fetchMediaServerMetadataEditorInfo = async <TError extends MediaSer
   try {
     return await options.networkClient.getJson<Record<string, unknown>>(url, {
       useProxy: options.configuration[options.serverKey].useProxy,
+      timeout: options.configuration.network.timeout * 1000,
       headers: buildMediaServerHeaders(options.configuration, options.serverKey, {
         accept: "application/json",
       }),
@@ -253,6 +257,7 @@ export const updateMediaServerItem = async <TError extends MediaServerServiceErr
   try {
     await options.networkClient.postText(url, JSON.stringify(options.payload), {
       useProxy: options.configuration[options.serverKey].useProxy,
+      timeout: options.configuration.network.timeout * 1000,
       headers: buildMediaServerHeaders(options.configuration, options.serverKey, {
         "content-type": "application/json",
       }),
@@ -288,6 +293,7 @@ export const uploadMediaServerPrimaryImage = async <TError extends MediaServerSe
       body,
       {
         useProxy: options.configuration[options.serverKey].useProxy,
+        timeout: options.configuration.network.timeout * 1000,
         headers,
       },
     );
@@ -306,6 +312,7 @@ export const uploadMediaServerPrimaryImage = async <TError extends MediaServerSe
       body,
       {
         useProxy: options.configuration[options.serverKey].useProxy,
+        timeout: options.configuration.network.timeout * 1000,
         headers,
       },
     );

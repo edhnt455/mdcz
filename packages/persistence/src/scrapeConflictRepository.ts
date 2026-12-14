@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { PersistenceDatabase } from "./database";
 import { scrapeConflictResolutions } from "./schema";
 
@@ -44,6 +44,21 @@ export class ScrapeConflictRepository {
       .delete(scrapeConflictResolutions)
       .where(eq(scrapeConflictResolutions.step, "completed"))
       .run().changes;
+  }
+
+  deleteJob(itemId: string): boolean {
+    return (
+      this.database.db
+        .delete(scrapeConflictResolutions)
+        .where(
+          and(
+            eq(scrapeConflictResolutions.itemId, itemId),
+            isNotNull(scrapeConflictResolutions.keep),
+            or(eq(scrapeConflictResolutions.step, "completed"), ne(scrapeConflictResolutions.error, "")),
+          ),
+        )
+        .run().changes > 0
+    );
   }
 
   preview(input: typeof scrapeConflictResolutions.$inferInsert): void {

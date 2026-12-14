@@ -7,7 +7,7 @@ import type { NumberRecognitionAttempt } from "@mdcz/shared/pending";
 import type { FileInfo, UncensoredChoice } from "@mdcz/shared/types";
 import type { ManualScrapeOptions } from "./aggregation";
 import type { DirectoryInventory } from "./DirectoryInventory";
-import { parseFileInfo } from "./utils/number";
+import { normalizeTypedNumber, parseFileInfo } from "./utils/number";
 
 export type MovieOwnership = RootFileRef & { movieId: string; fileId: string | null; kind: string; published: number };
 export interface MovieMember {
@@ -90,13 +90,8 @@ const inspectMember = async (
   const filePath = resolveRootRelativePath(root, ref.relativePath);
   const entryPath = await inventory.entryPath(filePath);
   const entryIdentity = filesystemPathKey(entryPath);
-  const parsed = parseFileInfo(
-    filePath,
-    configuration.scrape.filenameIgnoreTokens,
-    configuration.scrape.numberMappings,
-    configuration.scrape,
-  );
-  const fileInfo = ref.number ? { ...parsed, number: ref.number.trim().toUpperCase() } : parsed;
+  const parsed = await inventory.resolvePart(filePath, configuration.scrape);
+  const fileInfo = ref.number ? { ...parsed, number: normalizeTypedNumber(ref.number) } : parsed;
   const member: MovieMember = {
     source: { rootId: ref.rootId, relativePath: ref.relativePath },
     fileId: ref.fileId ?? randomUUID(),

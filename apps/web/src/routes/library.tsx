@@ -2,6 +2,7 @@ import { toErrorMessage } from "@mdcz/shared/error";
 import type { LibraryEditJobDto, LibraryEditStartInput } from "@mdcz/shared/libraryEdit";
 import {
   DEFAULT_LIBRARY_SORT,
+  LIBRARY_PAGE_SIZES,
   LIBRARY_SORT_FIELDS,
   LIBRARY_SORT_ORDERS,
   type LibraryPageSize,
@@ -27,6 +28,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import { createWebWorkbenchPorts } from "../adapters/ports";
 import { api, getLibraryAssetSrc } from "../client";
 import { requestScrapeLiveRunsRefresh } from "../hooks/useWebTaskSync";
 import { queryKeys } from "../lib/queryKeys";
@@ -36,7 +38,7 @@ export function LibraryPage() {
   const t = useT();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const { sortBy, sortOrder, ...filters } = Route.useSearch();
+  const { sortBy, sortOrder, page = 1, pageSize = 20, ...filters } = Route.useSearch();
   const sort: LibrarySort = {
     sortBy: sortBy ?? DEFAULT_LIBRARY_SORT.sortBy,
     sortOrder: sortOrder ?? DEFAULT_LIBRARY_SORT.sortOrder,
@@ -46,10 +48,7 @@ export function LibraryPage() {
   const isScraping = useScrapeStore(selectIsScraping);
   const filterKey = JSON.stringify(filters);
   const listKey = JSON.stringify([filters, sort]);
-  const [pagination, setPagination] = useState({ listKey, page: 1, pageSize: 20 as LibraryPageSize });
   const [selectionVersion, setSelectionVersion] = useState(0);
-  if (pagination.listKey !== listKey) setPagination({ ...pagination, listKey, page: 1 });
-  const page = pagination.listKey === listKey ? pagination.page : 1;
   const [deleteTargets, setDeleteTargets] = useState<LibraryEntryDto[]>([]);
   const [editOpen, setEditOpen] = useState(false);
   const [editTargets, setEditTargets] = useState<LibraryEntryDto[]>([]);
@@ -97,8 +96,8 @@ export function LibraryPage() {
     onError: (error) => setEditError(toErrorMessage(error)),
   });
   const libraryQ = useQuery({
-    queryKey: queryKeys.library.list(filters, sort, page, pagination.pageSize),
-    queryFn: () => api.library.list({ ...filters, ...sort, page, pageSize: pagination.pageSize }),
+    queryKey: queryKeys.library.list(filters, sort, page, pageSize),
+    queryFn: () => api.library.list({ ...filters, ...sort, page, pageSize }),
     placeholderData: (previous, previousQuery) =>
       JSON.stringify(previousQuery?.queryKey.slice(2, 4)) === listKey ? previous : undefined,
     retry: false,
@@ -150,7 +149,7 @@ export function LibraryPage() {
   );
   const applyFilters = (next: LibraryBrowseSearch) => {
     const nextSearch = parseLibraryBrowseSearch(next);
-    const firstPage = { queryKey: queryKeys.library.list(nextSearch, sort, 1, pagination.pageSize), exact: true };
+    const firstPage = { queryKey: queryKeys.library.list(nextSearch, sort, 1, pageSize), exact: true };
     void queryClient.cancelQueries(firstPage);
     void queryClient.invalidateQueries(firstPage);
     const sameFilters = JSON.stringify(nextSearch) === filterKey;
@@ -158,8 +157,10 @@ export function LibraryPage() {
       queryKey: queryKeys.library.availability,
       refetchType: sameFilters && page === 1 ? "active" : "none",
     });
-    if (sameFilters && page !== 1) setPagination((current) => ({ ...current, page: 1 }));
-    void navigate({ to: "/library", search: { ...nextSearch, sortBy, sortOrder } });
+    void navigate({
+      to: "/library",
+      search: { ...nextSearch, sortBy, sortOrder, pageSize: pageSize === 20 ? undefined : pageSize },
+    });
   };
   const refreshBlockedReason = maintenanceStatus !== "idle" ? t.workbench.taskConflict.maintenance : undefined;
   const blockedReason = isScraping ? t.workbench.taskConflict.scrape : refreshBlockedReason;
@@ -180,6 +181,16 @@ export function LibraryPage() {
           ...libraryView,
         }}
         refreshBlockedReason={refreshBlockedReason}
+        siteRefreshBlockedReason={blockedReason}
+        onMaintenancePreview={async (selected, preset) => {
+          const refs = selected.flatMap((entry) =>
+            entry.fileRefs.map(({ rootId, relativePath }) => ({ rootId, relativePath })),
+          );
+          if (new Set(refs.map((ref) => ref.rootId)).size > 1) throw new Error(t.library.bulk.mixedRoots);
+          await createWebWorkbenchPorts().maintenance.preview(refs, preset, filters.libraryId);
+          useUIStore.getState().setWorkbenchMode("maintenance");
+          await navigate({ to: "/workbench", search: { intent: "maintenance" } });
+        }}
         onRefreshEntries={async (selected) => {
           const rootIds = new Set(selected.flatMap((entry) => entry.fileRefs.map((file) => file.rootId)));
           if (rootIds.size > 1) throw new Error(t.library.bulk.mixedRoots);
@@ -220,15 +231,26 @@ export function LibraryPage() {
         isLoading={libraryQ.isFetching}
         linkComponent={LibraryEntryLink}
         page={libraryQ.isPlaceholderData ? page : (libraryQ.data?.page ?? page)}
-        pageSize={pagination.pageSize}
-        onPageChange={(page) => setPagination({ ...pagination, page })}
-        onPageSizeChange={(pageSize) => setPagination({ ...pagination, page: 1, pageSize })}
+        pageSize={pageSize}
+        onPageChange={(page) =>
+          void navigate({
+            to: "/library",
+            search: { ...filters, sortBy, sortOrder, page, pageSize: pageSize === 20 ? undefined : pageSize },
+          })
+        }
+        onPageSizeChange={(pageSize) =>
+          void navigate({
+            to: "/library",
+            search: { ...filters, sortBy, sortOrder, pageSize: pageSize === 20 ? undefined : pageSize },
+          })
+        }
         sort={sort}
         onSortChange={(next) =>
           void navigate({
             to: "/library",
             search: {
               ...filters,
+              pageSize: pageSize === 20 ? undefined : pageSize,
               sortBy: next.sortBy === DEFAULT_LIBRARY_SORT.sortBy ? undefined : next.sortBy,
               sortOrder: next.sortOrder === DEFAULT_LIBRARY_SORT.sortOrder ? undefined : next.sortOrder,
             },
@@ -286,7 +308,13 @@ export function LibraryPage() {
 
 export const parseLibraryRouteSearch = (
   search: Record<string, unknown>,
-): LibraryBrowseSearch & Partial<LibrarySort> => ({
+): LibraryBrowseSearch & Partial<LibrarySort> & { page?: number; pageSize?: LibraryPageSize } => ({
+  ...(typeof search.page === "number" && Number.isSafeInteger(search.page) && search.page > 1
+    ? { page: search.page }
+    : {}),
+  ...(LIBRARY_PAGE_SIZES.includes(search.pageSize as LibraryPageSize)
+    ? { pageSize: search.pageSize as LibraryPageSize }
+    : {}),
   ...parseLibraryBrowseSearch(search),
   sortBy: LIBRARY_SORT_FIELDS.find((field) => field === search.sortBy),
   sortOrder: LIBRARY_SORT_ORDERS.find((order) => order === search.sortOrder),

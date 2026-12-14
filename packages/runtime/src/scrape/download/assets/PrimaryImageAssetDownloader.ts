@@ -68,11 +68,13 @@ export class PrimaryImageAssetDownloader implements AssetDownloader {
 
       const key = result.key as PrimaryImageKey;
       const { path: downloadedPath, url } = result.value;
+      const sourceUrl = url === plan.data[`${key}_url`] ? (plan.data[`${key}_source_url`] ?? url) : url;
+      plan.callbacks?.onPrimarySource?.(key, sourceUrl);
       assets[key] = downloadedPath;
       assets.downloaded.push(downloadedPath);
       imageSources.set(downloadedPath, {
         source: plan.imageAlternatives.image_sources?.[`${key}_url`]?.[url] ?? "unknown",
-        url,
+        url: sourceUrl,
       });
     }
 
@@ -181,7 +183,7 @@ export class PrimaryImageAssetDownloader implements AssetDownloader {
       assets.downloaded.push(result.path);
     }
 
-    const thumbSourceUrl = plan.data.thumb_source_url ?? plan.data.thumb_url;
+    const thumbSourceUrl = coverSource?.url ?? plan.data.thumb_source_url ?? plan.data.thumb_url;
     if (thumbSourceUrl) {
       plan.callbacks?.onDerivedPosterSource?.(thumbSourceUrl);
     }

@@ -125,7 +125,7 @@ export class PersonSyncManager {
       });
     }
     if (!this.#pending.size) return;
-    this.#publicationAt = Date.now() + PUBLICATION_CHECK_INTERVAL_MS;
+    this.#publicationAt ??= Date.now() + PUBLICATION_CHECK_INTERVAL_MS;
     this.#schedule();
   }
 

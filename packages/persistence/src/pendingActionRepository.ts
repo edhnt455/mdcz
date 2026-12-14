@@ -92,6 +92,29 @@ export class PendingActionRepository {
       .run().changes;
   }
 
+  deleteJob(id: string): boolean {
+    return this.database.sqlite.transaction(() => {
+      const deleted =
+        this.database.db
+          .delete(pendingActions)
+          .where(
+            and(
+              eq(pendingActions.id, id),
+              eq(pendingActions.action, "delete"),
+              inArray(pendingActions.status, ["failed", "completed"]),
+            ),
+          )
+          .run().changes > 0;
+      if (deleted)
+        this.database.db
+          .update(pendingItems)
+          .set({ taskId: null, taskKind: null })
+          .where(and(eq(pendingItems.taskId, id), eq(pendingItems.taskKind, "action")))
+          .run();
+      return deleted;
+    })();
+  }
+
   completeManually(ids: readonly string[]): void {
     if (!ids.length) return;
     const now = Date.now();

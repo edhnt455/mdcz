@@ -3,4 +3,4 @@ export const ACTOR_IMAGE_SOURCE_OPTIONS = ["local", "gfriends", "official", "avb
 
 export type ActorOverviewSourceName = (typeof ACTOR_OVERVIEW_SOURCE_OPTIONS)[number];
 export type ActorImageSourceName = (typeof ACTOR_IMAGE_SOURCE_OPTIONS)[number];
-export type ActorSourceName = ActorOverviewSourceName | ActorImageSourceName;
+export type ActorSourceName = ActorOverviewSourceName | ActorImageSourceName | "minnano";

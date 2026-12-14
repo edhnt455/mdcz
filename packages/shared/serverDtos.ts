@@ -792,6 +792,24 @@ export const libraryListInputSchema = libraryMatchesInputSchema
 
 export type LibraryListInput = z.input<typeof libraryListInputSchema>;
 
+export const fileCheckInputSchema = z.object({
+  libraryId: z.string().trim().min(1),
+  action: z.enum(["status", "start", "cancel", "rebuild"]),
+  assetId: z.string().min(1).optional(),
+});
+export type FileCheckInput = z.infer<typeof fileCheckInputSchema>;
+export interface FileReport {
+  completedAt: string;
+  checked: number;
+  issues: { path: string; kind: "missing" | "broken" | "unavailable" | "missingLink"; assetId?: string }[];
+}
+export interface FileCheckState {
+  running: boolean;
+  checked: number;
+  total: number;
+  report?: FileReport;
+  error?: string;
+}
 export const librarySummaryInputSchema = z.object({ libraryId: libraryIdSchema }).optional();
 export type LibrarySummaryInput = z.infer<typeof librarySummaryInputSchema>;
 
@@ -805,6 +823,8 @@ export type LibraryFacetInput = z.infer<typeof libraryFacetInputSchema>;
 export type LibraryFacetOption = z.infer<typeof libraryFacetSchema>[number];
 
 export const librarySummaryResponseSchema = z.object({
+  resourceTotal: z.number().int().optional(),
+  includeBackdrop: z.boolean().optional(),
   total: z.number().int(),
   issues: z.record(libraryHealthIssueSchema, z.number().int()),
   facets: z.object({ actors: libraryFacetSchema, studios: libraryFacetSchema, tags: libraryFacetSchema }),
@@ -1316,6 +1336,16 @@ export const toolExecuteInputSchema = z.discriminatedUnion("toolId", [
     destDir: z.string().trim().min(1),
     copyFiles: z.boolean().optional(),
     dryRun: z.boolean().optional(),
+  }),
+  z.object({
+    toolId: z.literal("name-mappings"),
+    stage: z.enum(["check", "cancel", "status"]).optional(),
+    actor: z.string().trim().min(1).max(200).optional(),
+  }),
+  z.object({
+    toolId: z.literal("subtitle-matcher"),
+    directory: z.string().trim().min(1),
+    dryRun: z.boolean(),
   }),
   z.object({
     toolId: z.literal("batch-nfo-translator"),

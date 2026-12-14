@@ -116,3 +116,24 @@ export type BatchTranslateApplyInput = {
   items?: BatchTranslateScanItem[];
   batchSize?: number;
 };
+
+/** Every subtitle found counts once, as copied, existing, unmatched or failed. */
+export type SubtitleMatchResult = {
+  /** Subtitles copied, or the ones a dry run would copy. */
+  copied: number;
+  /** Movies those subtitles belong to. */
+  movies: number;
+  existing: number;
+  unmatched: number;
+  failed: number;
+};
+
+export interface StageNamesResponse {
+  /** The library's actors whose stage names were checked recently, of all its actors. */
+  checked: number;
+  total: number;
+  /** Each group holds every name known for one performer whose movies the library files under two or more of them. */
+  splits: string[][];
+  /** The check under way, or the last one. */
+  run: { running: boolean; pending: number; checked: number; failed: number; error: string | null };
+}

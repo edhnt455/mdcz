@@ -97,13 +97,20 @@ export class TranslateService {
     );
 
     const keepActors = kept.has("actors");
+    const protectedActors = new Set(Object.keys(config.personSync.actorAliases));
     const mappedActors = keepActors
       ? (data.actors ?? [])
-      : await Promise.all((data.actors ?? []).map((actor) => this.actorNameNormalizer.normalizeAlias(actor)));
+      : await Promise.all(
+          (data.actors ?? []).map((actor) =>
+            protectedActors.has(actor) ? actor : this.actorNameNormalizer.normalizeAlias(actor),
+          ),
+        );
     const mappedActorProfiles = keepActors
       ? []
       : await Promise.all(
-          (data.actor_profiles ?? []).map((profile) => this.actorNameNormalizer.normalizeProfile(profile)),
+          (data.actor_profiles ?? []).map((profile) =>
+            protectedActors.has(profile.name) ? profile : this.actorNameNormalizer.normalizeProfile(profile),
+          ),
         );
     const selectedFields = new Set(config.translate.fields);
     const failures: TranslationFailures = { ...data.translation_failures };
@@ -120,7 +127,15 @@ export class TranslateService {
     };
     const fields = { title: prepareField("title", data.title), plot: prepareField("plot", data.plot) };
     const translateGenres = selectedFields.has("genres") && !kept.has("genres");
-    const genres = await this.genreTranslator.resolve(translateGenres ? (data.genres ?? []) : [], target, signal);
+    const protectedGenres = new Set(
+      config.nameMappings.filter((rule) => rule.field === "genres").map((rule) => rule.name),
+    );
+    const genres = await this.genreTranslator.resolve(
+      translateGenres ? (data.genres ?? []) : [],
+      target,
+      signal,
+      protectedGenres,
+    );
     let pendingGenres = genres.unresolvedEntries.map(([, term], index) => ({ index, term }));
     const translatedGenres: Array<string | null> = pendingGenres.map(() => null);
     const fallbackModel = config.translate.llmFallbackModelName.trim();

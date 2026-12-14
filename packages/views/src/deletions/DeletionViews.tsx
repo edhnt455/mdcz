@@ -1,9 +1,16 @@
-import { type DeletionJob, type DeletionJobStep, isOpenDeletionJob } from "@mdcz/shared/deletions";
+import {
+  canDeleteDeletionJob,
+  type DeletionBatchResult,
+  type DeletionJob,
+  type DeletionJobStep,
+  isOpenDeletionJob,
+} from "@mdcz/shared/deletions";
 import { formatBytes } from "@mdcz/shared/format";
 import { strmReferenceErrors } from "@mdcz/shared/moviePilot";
 import {
   Badge,
   Button,
+  Checkbox,
   cn,
   Dialog,
   DialogContent,
@@ -12,8 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@mdcz/ui";
-import { AlertCircle, CheckCircle2, Circle, Clock3, Loader2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { AlertCircle, CheckCircle2, Circle, Clock3, Loader2, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 import { type Messages, useT } from "../i18n";
 
 const date = (value: number) => new Date(value).toLocaleString();
@@ -42,10 +49,13 @@ export function DeletionWorkbenchView({
   retrying,
   clearing,
   manualBusy,
+  batchBusy,
+  batchError,
   actionError,
   onSelect,
   onRetry,
   onManual,
+  onBatch,
   onRefresh,
   onClearCompleted,
   onOpenScrape,
@@ -59,10 +69,13 @@ export function DeletionWorkbenchView({
   retrying?: boolean;
   clearing?: boolean;
   manualBusy?: boolean;
+  batchBusy?: boolean;
+  batchError?: string | null;
   actionError?: string | null;
   onSelect: (id: string) => void;
   onRetry: (id: string) => void;
   onManual?: (id: string) => Promise<boolean>;
+  onBatch: (action: "retry" | "delete", ids: string[]) => Promise<DeletionBatchResult | null>;
   onRefresh: () => void;
   onClearCompleted: () => void;
   onOpenScrape: (id: string) => void;
@@ -71,10 +84,27 @@ export function DeletionWorkbenchView({
 }) {
   const t = useT();
   const text = t.deletions;
+  const selectAllId = useId();
   const [manualId, setManualId] = useState<string | null>(null);
+  const [checkedIds, setCheckedIds] = useState(new Set<string>());
+  const [deletion, setDeletion] = useState<{ ids: string[]; open: boolean; failed: boolean }>({
+    ids: [],
+    open: false,
+    failed: false,
+  });
+  useEffect(() => {
+    setCheckedIds((current) => {
+      const next = new Set(jobs.filter((job) => current.has(job.id)).map((job) => job.id));
+      return next.size === current.size ? current : next;
+    });
+  }, [jobs]);
   const filtered = jobs.filter(
     (job) => filter === "all" || (filter === "unfinished" ? isOpenDeletionJob(job) : !isOpenDeletionJob(job)),
   );
+  const checked = filtered.filter((job) => checkedIds.has(job.id));
+  const retryIds = checked.filter((job) => job.canRetry).map((job) => job.id);
+  const removableIds = checked.filter(canDeleteDeletionJob).map((job) => job.id);
+  const busy = batchBusy || clearing || manualBusy || retrying;
   const steps: DeletionJobStep[] = [
     "validating",
     ...(selected?.cloudPlanned ? (["deleting_cloud", "cleaning_source"] as const) : []),
@@ -95,7 +125,7 @@ export function DeletionWorkbenchView({
             variant="outline"
             size="sm"
             onClick={onClearCompleted}
-            disabled={loading || clearing || !jobs.some((job) => !isOpenDeletionJob(job))}
+            disabled={loading || busy || !jobs.some((job) => !isOpenDeletionJob(job))}
           >
             {clearing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
             {text.clearCompleted}
@@ -110,19 +140,70 @@ export function DeletionWorkbenchView({
           {error}
         </p>
       ) : null}
+      {batchError ? (
+        <p role="alert" className="max-h-40 overflow-auto whitespace-pre-wrap break-all p-4 text-sm text-destructive">
+          {batchError}
+        </p>
+      ) : null}
       <div className="grid min-h-0 flex-1 grid-cols-1 overflow-auto lg:grid-cols-[21rem_minmax(0,1fr)] lg:overflow-hidden">
         <section aria-label={text.title} className="min-h-0 overflow-auto border-b p-3 lg:border-r lg:border-b-0">
-          <div className="mb-3 flex gap-1">
-            {(["all", "unfinished", "completed"] as const).map((value) => (
+          <div className="sticky top-0 z-10 space-y-3 bg-surface-canvas pb-3">
+            <div className="flex gap-1">
+              {(["all", "unfinished", "completed"] as const).map((value) => (
+                <Button
+                  size="sm"
+                  variant={filter === value ? "secondary" : "ghost"}
+                  key={value}
+                  disabled={busy}
+                  onClick={() => {
+                    setCheckedIds(new Set());
+                    onFilterChange(value);
+                  }}
+                >
+                  {text[value]}
+                </Button>
+              ))}
+            </div>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <label htmlFor={selectAllId} className="flex cursor-pointer items-center gap-2">
+                <Checkbox
+                  id={selectAllId}
+                  aria-label={text.selectAll}
+                  checked={checked.length > 0 && (checked.length === filtered.length || "indeterminate")}
+                  disabled={loading || busy || !filtered.length}
+                  onCheckedChange={(value) => setCheckedIds(new Set(value ? filtered.map((job) => job.id) : []))}
+                />
+                {text.selectAll}
+              </label>
+              <span aria-live="polite" className="text-muted-foreground">
+                {text.selectedCount(checked.length)}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
               <Button
+                variant="outline"
                 size="sm"
-                variant={filter === value ? "secondary" : "ghost"}
-                key={value}
-                onClick={() => onFilterChange(value)}
+                disabled={loading || busy || !retryIds.length}
+                onClick={async () => {
+                  const result = await onBatch("retry", retryIds);
+                  if (result) setCheckedIds(new Set(result.failed.map(({ id }) => id)));
+                }}
               >
-                {text[value]}
+                {batchBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCcw className="h-4 w-4" />}
+                {text.batchRetry} ({retryIds.length})
               </Button>
-            ))}
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-destructive"
+                disabled={loading || busy || !removableIds.length}
+                onClick={() => setDeletion({ ids: removableIds, open: true, failed: false })}
+              >
+                <Trash2 className="h-4 w-4" />
+                {text.batchDelete} ({removableIds.length})
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">{text.batchHint}</p>
           </div>
           {loading ? (
             <p role="status" className="p-4 text-sm">
@@ -132,13 +213,27 @@ export function DeletionWorkbenchView({
           {!loading && !filtered.length ? <p className="p-4 text-sm text-muted-foreground">{text.empty}</p> : null}
           <ul className="space-y-2">
             {filtered.map((job) => (
-              <li key={job.id}>
+              <li key={job.id} className="flex items-start gap-2">
+                <Checkbox
+                  aria-label={text.selectTask(job.name)}
+                  className="mt-4"
+                  checked={checkedIds.has(job.id)}
+                  disabled={loading || busy}
+                  onCheckedChange={(value) =>
+                    setCheckedIds((current) => {
+                      const next = new Set(current);
+                      if (value) next.add(job.id);
+                      else next.delete(job.id);
+                      return next;
+                    })
+                  }
+                />
                 <button
                   type="button"
                   aria-pressed={selected?.id === job.id}
                   onClick={() => onSelect(job.id)}
                   className={cn(
-                    "w-full rounded-lg border p-3 text-left",
+                    "min-w-0 flex-1 rounded-lg border p-3 text-left",
                     selected?.id === job.id && "border-primary bg-primary/5",
                   )}
                 >
@@ -259,12 +354,12 @@ export function DeletionWorkbenchView({
                 </ol>
               )}
               {selected.canRetry ? (
-                <Button disabled={retrying} onClick={() => onRetry(selected.id)}>
+                <Button disabled={retrying || batchBusy} onClick={() => onRetry(selected.id)}>
                   {retrying ? t.common.loading : selected.source === "duplicate" ? text.continue : text.retry}
                 </Button>
               ) : null}
               {selected.source === "library" && selected.status === "needs_review" && onManual ? (
-                <Button variant="outline" disabled={manualBusy} onClick={() => setManualId(selected.id)}>
+                <Button variant="outline" disabled={manualBusy || batchBusy} onClick={() => setManualId(selected.id)}>
                   {text.manualCleanup}
                 </Button>
               ) : null}
@@ -333,6 +428,55 @@ export function DeletionWorkbenchView({
           )}
         </section>
       </div>
+      <Dialog
+        open={deletion.open}
+        onOpenChange={(open) => {
+          if (!batchBusy) setDeletion((current) => ({ ...current, open }));
+        }}
+      >
+        <DialogContent showCloseButton={!batchBusy}>
+          <DialogHeader>
+            <DialogTitle>{text.batchDeleteTitle(deletion.ids.length)}</DialogTitle>
+            <DialogDescription>{text.batchDeleteDescription}</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-48 space-y-1 overflow-auto break-all text-sm">
+            {deletion.ids.map((id) => (
+              <li key={id}>{jobs.find((job) => job.id === id)?.name ?? id}</li>
+            ))}
+          </ul>
+          {deletion.failed && batchError ? (
+            <p role="alert" className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-sm text-destructive">
+              {batchError}
+            </p>
+          ) : null}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={batchBusy}
+              onClick={() => setDeletion((current) => ({ ...current, open: false }))}
+            >
+              {t.common.cancel}
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={batchBusy}
+              onClick={async () => {
+                if (!deletion.ids.length) return;
+                setDeletion((current) => ({ ...current, failed: false }));
+                const result = await onBatch("delete", deletion.ids);
+                if (result) {
+                  setCheckedIds(new Set(result.failed.map(({ id }) => id)));
+                  setDeletion((current) => ({ ...current, open: false }));
+                } else {
+                  setDeletion((current) => ({ ...current, failed: true }));
+                }
+              }}
+            >
+              {batchBusy ? t.common.loading : text.batchDeleteConfirm}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={Boolean(manualId && selected?.id === manualId)}
         onOpenChange={(open) => {

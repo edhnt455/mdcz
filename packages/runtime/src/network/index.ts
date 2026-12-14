@@ -17,6 +17,7 @@ export interface RuntimeProbeRequestInit extends RuntimeRequestInit {
 }
 
 export interface RuntimeDownloadRequestInit extends RuntimeRequestInit {
+  expectedBytes?: number;
   readTimeoutMs?: number;
   totalTimeoutMs?: number;
 }
@@ -35,6 +36,7 @@ export interface RuntimeJsonResponse<T = unknown> {
 }
 
 export interface RuntimeProbeResult {
+  body?: Uint8Array;
   ok: boolean;
   status: number;
   contentLength: number | null;

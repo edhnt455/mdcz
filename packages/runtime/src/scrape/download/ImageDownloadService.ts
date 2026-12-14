@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { unlink } from "node:fs/promises";
+import { unlink, writeFile } from "node:fs/promises";
 import { atomicCopyFile } from "@mdcz/media-store";
 import type { RuntimeDownloadNetworkClient, RuntimeProbeResult } from "../../network";
 import { toErrorMessage } from "../../shared";
@@ -25,6 +25,8 @@ export type DownloadValidatedImageResult =
   | { status: "skipped"; reason: ImageDownloadSkipReason };
 export type ProbedImageCandidate = RuntimeProbeResult & { index: number; url: string };
 type ProbedImageCandidateWithDimensions = ProbedImageCandidate & { width: number; height: number };
+type ImageDimensions = { width: number; height: number };
+type SavedImage = ImageDimensions & { path: string; url: string };
 type DownloadedImageCandidate = {
   path: string;
   url: string;
@@ -69,30 +71,41 @@ export class ImageDownloadService {
       return undefined;
     }
 
-    if (this.canSelectBestImageFromProbe(downloadableCandidates)) {
-      for (const candidate of downloadableCandidates) {
-        throwIfAborted(signal);
-        const downloaded = await this.downloadValidatedImageCandidate(candidate.url, outputPath, { signal });
-        if (downloaded.status === "downloaded") {
-          return { path: downloaded.path, url: candidate.url };
-        }
-      }
-
-      return undefined;
+    const saved = await this.downloadCandidates(downloadableCandidates, outputPath, signal);
+    const largest = downloadableCandidates.find((candidate) => candidate.ok);
+    if (
+      saved &&
+      largest &&
+      this.hasProbeDimensions(largest) &&
+      largest.width * largest.height > saved.width * saved.height
+    ) {
+      this.logger.warn(
+        `Image resolution dropped from ${largest.width}x${largest.height} (${largest.url}) to ${saved.width}x${saved.height} (${saved.url})`,
+      );
     }
-
-    return await this.downloadBestImageByComparison(downloadableCandidates, outputPath, signal);
+    return saved;
   }
 
   async downloadValidatedImageCandidate(
     url: string,
     outputPath: string,
-    options: { timeoutMs?: number; minBytes?: number; signal?: AbortSignal } = {},
+    options: {
+      timeoutMs?: number;
+      minBytes?: number;
+      signal?: AbortSignal;
+      body?: Uint8Array;
+      expectedBytes?: number;
+    } = {},
   ): Promise<DownloadValidatedImageResult> {
     throwIfAborted(options.signal);
     const temporaryPath = `${outputPath}.${randomUUID()}.part`;
     try {
-      const downloadResult = await this.downloadFile(url, temporaryPath, options);
+      let downloadResult: SafeDownloadResult = { status: "downloaded", path: temporaryPath };
+      if (options.body) {
+        await writeFile(temporaryPath, options.body);
+      } else {
+        downloadResult = await this.downloadFile(url, temporaryPath, options);
+      }
       if (downloadResult.status !== "downloaded") return downloadResult;
       const validation = await validateImage(downloadResult.path, options.minBytes);
       if (validation.valid) {
@@ -136,6 +149,7 @@ export class ImageDownloadService {
     outputPath: string,
     options: {
       timeoutMs?: number;
+      expectedBytes?: number;
       readTimeoutMs?: number;
       totalTimeoutMs?: number;
       signal?: AbortSignal;
@@ -149,6 +163,7 @@ export class ImageDownloadService {
     try {
       const downloadedPath = await this.networkClient.download(url, outputPath, {
         timeout: options.timeoutMs,
+        expectedBytes: options.expectedBytes,
         readTimeoutMs: options.readTimeoutMs,
         totalTimeoutMs: options.totalTimeoutMs,
         signal: options.signal,
@@ -166,11 +181,12 @@ export class ImageDownloadService {
     }
   }
 
-  private async downloadBestImageByComparison(
+  private async downloadCandidates(
     candidates: ProbedImageCandidate[],
     outputPath: string,
     signal?: AbortSignal,
-  ): Promise<{ path: string; url: string } | undefined> {
+  ): Promise<SavedImage | undefined> {
+    const ranked = candidates.every((candidate) => candidate.ok && this.hasProbeDimensions(candidate));
     let bestCandidate: DownloadedImageCandidate | null = null;
     const tempPaths = new Set<string>();
 
@@ -181,12 +197,17 @@ export class ImageDownloadService {
           continue;
         }
 
-        const tempPath = `${outputPath}.candidate-${rank + 1}.part`;
-        const downloaded = await this.downloadValidatedImageCandidate(candidate.url, tempPath, { signal });
+        const tempPath = ranked ? outputPath : `${outputPath}.candidate-${rank + 1}.part`;
+        const downloaded = await this.downloadValidatedImageCandidate(candidate.url, tempPath, {
+          signal,
+          body: candidate.body,
+          expectedBytes: candidate.contentLength ?? undefined,
+        });
         if (downloaded.status !== "downloaded") {
           continue;
         }
 
+        if (ranked) return { ...downloaded, url: candidate.url };
         tempPaths.add(downloaded.path);
         const downloadedCandidate: DownloadedImageCandidate = {
           path: downloaded.path,
@@ -219,7 +240,12 @@ export class ImageDownloadService {
       await atomicCopyFile(bestCandidate.path, finalPath);
       await this.removePublishedSource(bestCandidate.path);
       tempPaths.delete(bestCandidate.path);
-      return { path: finalPath, url: bestCandidate.url };
+      return {
+        path: finalPath,
+        width: bestCandidate.width,
+        height: bestCandidate.height,
+        url: candidates[bestCandidate.rank].url,
+      };
     } finally {
       for (const tempPath of tempPaths) {
         await unlink(tempPath).catch(() => undefined);
@@ -255,7 +281,7 @@ export class ImageDownloadService {
   }
 
   private shouldAttemptCandidateDownload(candidate: ProbedImageCandidate): boolean {
-    return !(candidate.status > 0 && IMAGE_PROBE_TERMINAL_MISS_STATUS_CODES.has(candidate.status));
+    return candidate.reason !== "not_found" && !IMAGE_PROBE_TERMINAL_MISS_STATUS_CODES.has(candidate.status);
   }
 
   private hasProbeDimensions(candidate: ProbedImageCandidate): candidate is ProbedImageCandidateWithDimensions {
@@ -265,12 +291,6 @@ export class ImageDownloadService {
       typeof candidate.height === "number" &&
       candidate.height > 0
     );
-  }
-
-  private canSelectBestImageFromProbe(
-    candidates: ProbedImageCandidate[],
-  ): candidates is ProbedImageCandidateWithDimensions[] {
-    return candidates.length > 0 && candidates.every((candidate) => candidate.ok && this.hasProbeDimensions(candidate));
   }
 
   private compareImageResolution(

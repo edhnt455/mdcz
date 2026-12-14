@@ -28,6 +28,9 @@ export const publishMetadata = async (input: {
   if (input.keepEdits) for (const key of edited) kept.add(key);
   if (
     input.keepPublishedGenres &&
+    !input.configuration.nameMappings.some(
+      (rule) => rule.field === "genres" && input.data.genres.includes(rule.name),
+    ) &&
     published?.genres?.length &&
     !published.translation_failures?.genres &&
     !edited.has("genres")

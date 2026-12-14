@@ -7,6 +7,7 @@ import type {
   BatchTranslateApplyResultItem,
   BatchTranslateScanItem,
   MediaServerConnectionCheckResult,
+  SubtitleMatchResult,
 } from "@mdcz/shared/toolTypes";
 import { useT } from "@mdcz/views/i18n";
 import { useToolNavigationStore } from "@mdcz/views/state/toolNavigationStore";
@@ -18,6 +19,7 @@ import {
   type PersonServer,
   type PersonSyncMode,
   SingleFileScraperDetail,
+  SubtitleMatcherDetail,
   SymlinkManagerDetail,
   ToolDetailShell,
 } from "@mdcz/views/tools";
@@ -28,6 +30,7 @@ import { api, getLibraryAssetSrc, subscribeTaskNotifications } from "../../clien
 import { queryKeys } from "../../lib/queryKeys";
 import { AppLink, ErrorBanner } from "../../routeCommon";
 import { toRunState } from "../toolsController";
+import { NameMappings } from "./NameMappings";
 
 const isRemoteImageCandidate = (value: string): boolean => /^(?:https?:\/\/|data:|blob:)/iu.test(value.trim());
 
@@ -64,6 +67,8 @@ const resolveToolImageCandidates = (candidates: string[], roots: Array<{ hostPat
     })
     .filter((value, index, values) => value.length > 0 && values.indexOf(value) === index);
 };
+
+const suggestDirectory = async (path: string) => await api.serverPaths.suggest({ path, intent: "workbench-scan" });
 
 export const ToolDetail = ({ toolId }: { toolId: ToolId }) => {
   const t = useT();
@@ -176,6 +181,13 @@ export const ToolDetail = ({ toolId }: { toolId: ToolId }) => {
       )}
       {toolId === "symlink-manager" && (
         <SymlinkManagerDetail state={state} onRun={(input) => void executeM.mutate({ toolId, ...input })} />
+      )}
+      {toolId === "name-mappings" && <NameMappings />}
+      {toolId === "subtitle-matcher" && (
+        <SubtitleMatcherDetail
+          loadDirectorySuggestions={suggestDirectory}
+          onMatch={async (input) => (await api.tools.execute({ toolId, ...input })).data as SubtitleMatchResult}
+        />
       )}
       {toolId === "batch-nfo-translator" && (
         <>

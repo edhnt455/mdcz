@@ -1,7 +1,7 @@
 import type { Website } from "@mdcz/shared/enums";
 import type { CrawlerData } from "@mdcz/shared/types";
 import type { ImageAlternatives, SourceMap } from "../aggregation";
-import { buildDmmAwsImageCandidates, isDmmImageUrl } from "../utils/dmmImage";
+import { buildDmmAwsImageCandidates } from "../utils/dmmImage";
 
 const normalizeUrl = (input?: string): string | null => {
   if (!input) {
@@ -84,14 +84,13 @@ export const prepareImageAlternativesForDownload = (
     const fieldSources = { ...imageAlternatives.image_sources?.[field] };
     const primary = normalizeUrl(data[field]);
     if (primary && sources?.[field]) fieldSources[primary] = sources[field];
-    if (isDmmImageUrl(data[field])) {
-      prepared[field] = expandDmmPrimaryImageAlternatives(
-        data[field],
-        imageAlternatives[field],
-        data.number,
-        fieldSources,
-      );
-    }
+
+    prepared[field] = expandDmmPrimaryImageAlternatives(
+      data[field],
+      imageAlternatives[field],
+      data.number,
+      fieldSources,
+    );
     imageSources[field] = fieldSources;
   }
   return prepared;

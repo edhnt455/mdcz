@@ -1,19 +1,23 @@
 import { registeredMediaLocations } from "@mdcz/runtime";
+import type { ActorSourceProvider } from "@mdcz/runtime/actorSource";
 import type { CrawlerProvider } from "@mdcz/runtime/crawler";
-import { resolveInputRootPath } from "@mdcz/runtime/library";
+import { parseLibraryCrawlerData, resolveInputRootPath } from "@mdcz/runtime/library";
 import { LocalScanService } from "@mdcz/runtime/maintenance";
 import { checkEmbyConnection, checkJellyfinConnection } from "@mdcz/runtime/mediaserver";
 import type { NetworkClient } from "@mdcz/runtime/network";
 import { AggregationService, LlmApiClient, NfoGenerator, TranslateService, toTarget } from "@mdcz/runtime/scrape";
+import { normalizeTypedNumber } from "@mdcz/runtime/scrape/utils/number";
 import { runtimeLoggerService } from "@mdcz/runtime/shared";
 import {
   applyAmazonPosters,
   applyBatchNfoTranslations,
   createSymlinks,
   lookupAmazonPoster,
+  matchSubtitles,
   scanAmazonPosters,
   scanBatchNfoTranslations,
 } from "@mdcz/runtime/tools";
+import { mappingFields } from "@mdcz/shared/config";
 import { resolveManualScrapeRoute } from "@mdcz/shared/manualScrapeUrl";
 import type { ToolCatalogResponse, ToolExecuteInput, ToolExecuteResponse } from "@mdcz/shared/serverDtos";
 import { TOOL_DEFINITIONS } from "@mdcz/shared/toolCatalog";
@@ -21,8 +25,9 @@ import type { ServerConfigService } from "./configService";
 import type { MediaRootService } from "./mediaRootService";
 import type { ServerPersistenceService } from "./persistenceService";
 import type { ScrapeService } from "./scrapeService";
-
 export interface ToolsServiceDependencies {
+  actorSourceProvider: ActorSourceProvider;
+  stageNames: import("./stageNameChecker").StageNameChecker;
   networkClient: NetworkClient;
   crawlerProvider: CrawlerProvider;
 }
@@ -43,7 +48,7 @@ export class ToolsService {
     private readonly mediaRoots: MediaRootService,
     private readonly scrape: ScrapeService,
     private readonly persistence: ServerPersistenceService,
-    deps: ToolsServiceDependencies,
+    private readonly deps: ToolsServiceDependencies,
   ) {
     this.networkClient = deps.networkClient;
     this.crawlerProvider = deps.crawlerProvider;
@@ -73,11 +78,14 @@ export class ToolsService {
       }
       case "crawler-tester": {
         const config = await this.config.get();
-        const result = await new AggregationService(this.crawlerProvider, { config }).aggregate(input.number, {
-          manualScrape:
-            resolveManualScrapeRoute(input.manualUrl, config.network) ??
-            (input.site ? { site: input.site } : undefined),
-        });
+        const result = await new AggregationService(this.crawlerProvider, { config }).aggregate(
+          normalizeTypedNumber(input.number),
+          {
+            manualScrape:
+              resolveManualScrapeRoute(input.manualUrl, config.network) ??
+              (input.site ? { site: input.site } : undefined),
+          },
+        );
         return { toolId: input.toolId, ok: true, data: result };
       }
       case "media-library-tools": {
@@ -90,6 +98,51 @@ export class ToolsService {
       }
       case "symlink-manager": {
         const result = await createSymlinks(input);
+        return { toolId: input.toolId, ok: result.failed === 0, data: result };
+      }
+      case "name-mappings": {
+        if (input.stage) {
+          const { repositories } = await this.persistence.getState();
+          const actors = repositories.library.listFacet({}, "actors", "", 2147483647);
+          const checker = this.deps.stageNames;
+          if (input.stage === "check") await checker.checkLibrary(actors.map((a) => a.name));
+          if (input.stage === "cancel") checker.cancel();
+          return { toolId: input.toolId, ok: true, data: await checker.summary(actors) };
+        }
+        if (input.actor) {
+          const result = await this.deps.actorSourceProvider.lookupStageNames(await this.config.get(), input.actor);
+          return { toolId: input.toolId, ok: true, data: result.slice(1) };
+        }
+        const names = new Map<string, Set<string>>(
+          ["actors", ...mappingFields].map((field) => [field, new Set<string>()]),
+        );
+        const state = await this.persistence.getState();
+        for (const json of await state.repositories.library.listCrawlerDataJson()) {
+          const data = parseLibraryCrawlerData(json);
+          if (!data) continue;
+          for (const field of ["actors", ...mappingFields] as const) {
+            const value = data[field];
+            for (const text of Array.isArray(value) ? value : [value])
+              if (text?.trim()) names.get(field)?.add(text.trim());
+          }
+        }
+        return {
+          toolId: input.toolId,
+          ok: true,
+          data: Object.fromEntries([...names].map(([key, values]) => [key, [...values].sort()])),
+        };
+      }
+      case "subtitle-matcher": {
+        const [config, state, roots] = await Promise.all([
+          this.config.get(),
+          this.persistence.getState(),
+          this.mediaRoots.listRoots(),
+        ]);
+        const result = await matchSubtitles(input, {
+          videos: state.repositories.library.listPlayedFiles(),
+          roots,
+          filenameRules: config.scrape,
+        });
         return { toolId: input.toolId, ok: result.failed === 0, data: result };
       }
       case "batch-nfo-translator": {

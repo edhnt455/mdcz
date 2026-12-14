@@ -1,4 +1,4 @@
-import { isOpenDeletionJob } from "@mdcz/shared/deletions";
+import { type DeletionBatchResult, isOpenDeletionJob } from "@mdcz/shared/deletions";
 import { toErrorMessage } from "@mdcz/shared/error";
 import { DeletionWorkbenchView } from "@mdcz/views/deletions";
 import { useT } from "@mdcz/views/i18n";
@@ -35,17 +35,41 @@ export function DeletionTasksPage({ selectedId, onSelect }: { selectedId?: strin
   const selected =
     (detail.data?.id === currentId ? detail.data : undefined) ?? filtered.find((job) => job.id === currentId) ?? null;
   const refresh = async () => client.invalidateQueries({ queryKey: queryKeys.deletions.all });
+  const reload = async () => {
+    await client.cancelQueries({ queryKey: queryKeys.deletions.all });
+    const remaining = await api.deletions.list();
+    const visible = remaining.jobs.filter(
+      (job) => filter === "all" || (filter === "unfinished" ? isOpenDeletionJob(job) : !isOpenDeletionJob(job)),
+    );
+    if (currentId && !visible.some((job) => job.id === currentId)) onSelect(visible[0]?.id);
+    client.setQueryData(queryKeys.deletions.all, remaining);
+    client.removeQueries({ queryKey: queryKeys.deletions.all, type: "inactive" });
+  };
   const clearCompleted = useMutation({
     mutationFn: () => api.deletions.clearCompleted(),
     onSuccess: async () => {
-      await client.cancelQueries({ queryKey: queryKeys.deletions.all });
-      const remaining = await api.deletions.list();
-      if (currentId && !remaining.jobs.some((job) => job.id === currentId)) {
-        onSelect(remaining.jobs[0]?.id);
-      }
-      client.setQueryData(queryKeys.deletions.all, remaining);
-      client.removeQueries({ queryKey: queryKeys.deletions.all, type: "inactive" });
+      await reload();
       toast.success(t.deletions.cleared);
+    },
+    onError: (error) => toast.error(toErrorMessage(error)),
+  });
+  const batch = useMutation({
+    mutationFn: ({ action, ids }: { action: "retry" | "delete"; ids: string[] }) =>
+      action === "retry" ? api.deletions.retryBatch({ ids }) : api.deletions.deleteBatch({ ids }),
+    onSuccess: async (result, { action }) => {
+      await reload();
+      await Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.pending.all }),
+        client.invalidateQueries({ queryKey: queryKeys.library.all }),
+        client.invalidateQueries({ queryKey: queryKeys.overview.all }),
+      ]);
+      if (result.processed.length)
+        toast.success(
+          action === "retry"
+            ? t.deletions.batchRetried(result.processed.length)
+            : t.deletions.batchDeleted(result.processed.length),
+        );
+      if (result.failed.length) toast.error(t.deletions.batchFailed(result.failed.length));
     },
     onError: (error) => toast.error(toErrorMessage(error)),
   });
@@ -109,6 +133,21 @@ export function DeletionTasksPage({ selectedId, onSelect }: { selectedId?: strin
       retrying={Boolean(selected && busy.get(selected.id) === selected.updatedAt)}
       clearing={clearCompleted.isPending}
       manualBusy={manual.isPending}
+      batchBusy={batch.isPending}
+      batchError={
+        batch.error
+          ? toErrorMessage(batch.error)
+          : batch.data?.failed
+              .map(({ id, error }) => `${jobs.find((job) => job.id === id)?.name ?? id}：${error}`)
+              .join("\n")
+      }
+      onBatch={async (action, ids): Promise<DeletionBatchResult | null> => {
+        try {
+          return await batch.mutateAsync({ action, ids });
+        } catch {
+          return null;
+        }
+      }}
       onSelect={onSelect}
       onRetry={(id) => void retry(id)}
       onManual={async (id) => {

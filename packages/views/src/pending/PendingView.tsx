@@ -96,6 +96,7 @@ export interface PendingViewProps {
   onRetry: (input: PendingRetryInput) => Promise<void>;
   onRetryNumberRecognition: (id: string) => Promise<void>;
   onConfirmUncensored: (input: PendingConfirmUncensoredInput) => Promise<void>;
+  onCopyAsIs?: (ids: string[]) => Promise<void>;
   onIgnore: (id: string) => Promise<void>;
   onDelete: (id: string) => Promise<void>;
   onBatch: (input: PendingBatchInput) => Promise<PendingBatchResponse>;
@@ -117,6 +118,7 @@ export function PendingView({
   onRetryNumberRecognition,
   onConfirmUncensored,
   onIgnore,
+  onCopyAsIs,
   onDelete,
   onBatch,
 }: PendingViewProps) {
@@ -136,6 +138,12 @@ export function PendingView({
   const retryItems = selectedItems.filter((item) => !["uncensored", "ambiguous", "no_number"].includes(item.kind));
   const confirmItems = selectedItems.filter((item) => item.kind === "uncensored");
   const deleteItems = selectedItems.filter((item) => item.fileName.toLowerCase().endsWith(".strm"));
+  const copyItems = deleteItems.filter(
+    (item) =>
+      !item.deletionPending &&
+      item.kind !== "uncensored" &&
+      libraries.some((lib) => lib.id === item.libraryId && lib.placement === "copy"),
+  );
   const busy = batchAction !== null || detailBusy;
   const selectedItem = detail?.item ?? items.find((item) => item.id === selectedId);
   useEffect(() => {
@@ -295,6 +303,26 @@ export function PendingView({
               )}
               {t.pending.batchIgnore}
             </Button>
+            {onCopyAsIs && copyItems.length > 0 && (
+              <Button
+                className="col-span-2"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={async () => {
+                  if (!(await confirmDialog({ title: t.pending.copyConfirm, confirmLabel: t.pending.copyAsIs })))
+                    return;
+                  setDetailBusy(true);
+                  try {
+                    await onCopyAsIs(copyItems.map((item) => item.id));
+                  } finally {
+                    setDetailBusy(false);
+                  }
+                }}
+              >
+                {t.pending.copyAsIs} ({copyItems.length})
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -444,6 +472,7 @@ export function PendingView({
             onRetryNumberRecognition={onRetryNumberRecognition}
             onConfirmUncensored={onConfirmUncensored}
             onIgnore={onIgnore}
+            onCopyAsIs={onCopyAsIs}
             onDelete={onDelete}
             busy={busy}
             onBusyChange={setDetailBusy}
@@ -476,6 +505,7 @@ function PendingDetail({
   onRetryNumberRecognition,
   onConfirmUncensored,
   onIgnore,
+  onCopyAsIs,
   onDelete,
   busy,
   onBusyChange,
@@ -489,6 +519,7 @@ function PendingDetail({
   onRetry: PendingViewProps["onRetry"];
   onRetryNumberRecognition: PendingViewProps["onRetryNumberRecognition"];
   onConfirmUncensored: PendingViewProps["onConfirmUncensored"];
+  onCopyAsIs?: (ids: string[]) => Promise<void>;
   onIgnore: PendingViewProps["onIgnore"];
   onDelete: PendingViewProps["onDelete"];
   busy: boolean;
@@ -542,6 +573,22 @@ function PendingDetail({
             <div className="break-words font-mono text-xs text-muted-foreground">{item.path}</div>
           </div>
           <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            {scrapable &&
+              onCopyAsIs &&
+              item.fileName.toLowerCase().endsWith(".strm") &&
+              libraries.some((lib) => lib.id === item.libraryId && lib.placement === "copy") && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await confirmDialog({ title: t.pending.copyConfirm, confirmLabel: t.pending.copyAsIs }))
+                      await run(() => onCopyAsIs([item.id]));
+                  }}
+                >
+                  {t.pending.copyAsIs}
+                </Button>
+              )}
             <Button
               variant="ghost"
               size="sm"

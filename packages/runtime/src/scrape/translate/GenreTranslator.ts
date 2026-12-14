@@ -8,7 +8,7 @@ export class GenreTranslator {
 
   constructor(private readonly mappingStore?: TranslationMappingStore) {}
 
-  async resolve(terms: string[], target: LanguageTarget, signal?: AbortSignal) {
+  async resolve(terms: string[], target: LanguageTarget, signal?: AbortSignal, protectedGenres?: ReadonlySet<string>) {
     throwIfAborted(signal);
 
     const normalizedTerms = terms.map((term) => term.trim());
@@ -18,6 +18,10 @@ export class GenreTranslator {
     for (const term of normalizedTerms) {
       if (!term) continue;
       const key = `${target}:${normalizeTermKey(term)}`;
+      if (protectedGenres?.has(term)) {
+        resolvedByKey.set(key, term);
+        continue;
+      }
       const cached = this.cache.get(key);
       if (cached !== undefined) {
         resolvedByKey.set(key, cached);

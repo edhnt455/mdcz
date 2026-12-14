@@ -47,4 +47,17 @@ export const toolCatalog: Record<ToolId, ToolText> = {
     detailDescription:
       "Scan NFO files in the library, translate titles and plots with the current LLM settings and write them back.",
   },
+  "name-mappings": {
+    title: "Name mappings",
+    description: "Unify names across library fields.",
+    detailTitle: "Name mappings",
+    detailDescription: "New scrapes use these rules. Preview a remerge in Maintenance to update existing movies.",
+  },
+  "subtitle-matcher": {
+    title: "Subtitle matching",
+    description: "Find subtitles for your library movies in a folder and place them beside each movie.",
+    detailTitle: "Subtitle matching",
+    detailDescription:
+      "Match subtitles to library movies by number, then copy each one next to its movie, named after the video.",
+  },
 };

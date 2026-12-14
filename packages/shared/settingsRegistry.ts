@@ -227,6 +227,7 @@ export interface SettingsSchemaExemption {
 }
 
 export const SETTINGS_SCHEMA_EXEMPTIONS: SettingsSchemaExemption[] = [
+  { path: "nameMappings", kind: "internal", reason: "名称映射在工具页面按字段编辑。" },
   {
     path: "libraries",
     kind: "internal",

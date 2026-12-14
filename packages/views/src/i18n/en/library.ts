@@ -83,6 +83,8 @@ export const library = {
   },
   bulk: {
     label: "Bulk actions",
+    remerge: "Remerge with current rules",
+    refreshFromSites: "Refresh from sites",
     rescrape: "Rescrape",
     rescrapeQueued: (count: number) => `Queued ${count} ${count === 1 ? "movie" : "movies"} for rescraping`,
     viewRescrapeProgress: "View progress",

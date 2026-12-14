@@ -1,12 +1,6 @@
 import { ACTOR_IMAGE_SOURCE_OPTIONS, ACTOR_OVERVIEW_SOURCE_OPTIONS } from "@mdcz/shared/actorSource";
 import { Button } from "@mdcz/ui";
-import {
-  BoolField,
-  ChipArrayFieldWrapper,
-  CookieFieldWrapper,
-  TextField,
-  UrlField,
-} from "../../config-form/FieldRenderer";
+import { BoolField, ChipArrayFieldWrapper, SecretField, TextField, UrlField } from "../../config-form/FieldRenderer";
 import { useT } from "../../i18n";
 import { useSettingsSearch } from "../SettingsSearchContext";
 import { useSettingsServices } from "../SettingsServices";
@@ -21,7 +15,7 @@ export function MediaServerSection() {
     <>
       <Subsection title="Jellyfin" className="mb-6 last:mb-0">
         <UrlField name="jellyfin.url" />
-        <CookieFieldWrapper name="jellyfin.apiKey" />
+        <SecretField name="jellyfin.apiKey" />
         <TextField name="jellyfin.userId" />
         <BoolField name="jellyfin.useProxy" />
         <BoolField name="jellyfin.lockOverviewAfterSync" />
@@ -29,7 +23,7 @@ export function MediaServerSection() {
       </Subsection>
       <Subsection title="Emby" className="mb-6 last:mb-0">
         <UrlField name="emby.url" />
-        <CookieFieldWrapper name="emby.apiKey" />
+        <SecretField name="emby.apiKey" />
         <TextField name="emby.userId" />
         <BoolField name="emby.useProxy" />
         <BoolField name="emby.notifyAfterPublish" />

@@ -5,6 +5,7 @@ import {
   AvjohoActorSource,
   GfriendsActorSource,
   LocalActorSource,
+  MinnanoActorSource,
   OfficialActorSource,
 } from "@mdcz/runtime/actorSource";
 import type { NetworkClient } from "@mdcz/runtime/network";
@@ -24,6 +25,7 @@ export const createServerActorSourceProvider = (
       new GfriendsActorSource({ networkClient }),
       // Headless host: cookie challenges cannot open a browser window. Avjoho still has its session challenge path.
       new AvjohoActorSource({ networkClient }),
+      new MinnanoActorSource({ networkClient }),
       new AvbaseActorSource({ networkClient }),
     ]),
   });

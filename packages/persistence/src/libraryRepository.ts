@@ -114,6 +114,8 @@ export interface LibraryFacetCount {
 type LibraryFacetKind = keyof LibrarySummary["facets"];
 
 export interface LibrarySummary {
+  resourceTotal: number;
+  includeBackdrop: boolean;
   total: number;
   issues: Record<LibraryHealthIssue, number>;
   facets: { actors: LibraryFacetCount[]; studios: LibraryFacetCount[]; tags: LibraryFacetCount[] };
@@ -363,6 +365,7 @@ export class LibraryRepository {
           asset.rootId && asset.relativePath
             ? [
                 {
+                  id: asset.id,
                   itemId: asset.itemId,
                   fileId: asset.fileId,
                   kind: asset.kind,
@@ -488,6 +491,7 @@ export class LibraryRepository {
     entryIdentity?: string;
     rootId: string;
     rootRelativePath: string;
+    resolution?: string | null;
     size?: number;
     modifiedAt?: Date | null;
   }): Promise<LibraryEntryRecord> {
@@ -525,6 +529,7 @@ export class LibraryRepository {
           filesystemPathKey(path.resolve(root.realPath ?? root.hostPath, input.rootRelativePath)),
         fileName: path.posix.basename(input.rootRelativePath),
         directory: directory === "." ? "" : directory,
+        resolution: input.resolution ?? null,
         size: input.size ?? 0,
         modifiedAt: input.modifiedAt ?? null,
         lastKnownPath: input.rootRelativePath,
@@ -655,6 +660,33 @@ export class LibraryRepository {
     );
   }
 
+  /** Every numbered video at the path a media server plays it through: its link where it has one, else the file. */
+  listPlayedFiles() {
+    return this.database.db
+      .select({
+        movieId: libraryItemFiles.itemId,
+        number: sql<string>`${libraryItems.number}`,
+        partNumber: libraryItemFiles.partNumber,
+        link: libraryItemAssets.relativePath,
+        sourceRoot: libraryItemFiles.rootId,
+        sourcePath: libraryItemFiles.rootRelativePath,
+        rootId: sql<string>`coalesce(${libraryItemAssets.rootId}, ${libraryItemFiles.rootId})`,
+        relativePath: sql<string>`coalesce(${libraryItemAssets.relativePath}, ${libraryItemFiles.rootRelativePath})`,
+      })
+      .from(libraryItemFiles)
+      .innerJoin(libraryItems, eq(libraryItems.id, libraryItemFiles.itemId))
+      .leftJoin(
+        libraryItemAssets,
+        and(
+          eq(libraryItemAssets.itemId, libraryItemFiles.itemId),
+          eq(libraryItemAssets.published, true),
+          eq(libraryItemAssets.kind, "link"),
+        ),
+      )
+      .where(isNotNull(libraryItems.number))
+      .all();
+  }
+
   /**
    * Raw crawler payloads only — no file/asset joins and no record mapping. For callers that need a
    * single field out of every entry, this avoids the per-entry work a full listing would do.
@@ -774,11 +806,13 @@ export class LibraryRepository {
       }),
       sql`, `,
     );
-    const counts = this.database.db.get<Record<"total" | LibraryHealthIssue, number>>(
-      sql`SELECT count(*) AS total, ${issueColumns} FROM library_items WHERE ${scope}`,
+    const counts = this.database.db.get<Record<"total" | "resourceTotal" | LibraryHealthIssue, number>>(
+      sql`SELECT count(*) AS total,count(*) FILTER (WHERE coalesce(media_identity,'') NOT LIKE 'copy-as-is:%') AS resourceTotal, ${issueColumns} FROM library_items WHERE ${scope}`,
     );
     return {
       total: counts.total,
+      resourceTotal: counts.resourceTotal,
+      includeBackdrop: filter.includeBackdrop !== false,
       issues: Object.fromEntries(
         LIBRARY_HEALTH_ISSUES.map((issue) => [issue, counts[issue]]),
       ) as LibrarySummary["issues"],
@@ -987,7 +1021,8 @@ const pathPrefixCondition = (prefixes: readonly string[], itemId: SQL): SQL => {
 };
 
 const issueCondition = (issue: LibraryHealthIssue, pathPrefixes: readonly string[] | undefined): SQL => {
-  if (issue !== "duplicate") return HEALTH_CONDITIONS[issue];
+  if (issue !== "duplicate")
+    return sql`coalesce(${libraryItems.mediaIdentity},'') NOT LIKE 'copy-as-is:%' AND (${HEALTH_CONDITIONS[issue]})`;
   // The same number in another library is a different copy, not a duplicate.
   const sameScope = pathPrefixes ? sql`AND ${pathPrefixCondition(pathPrefixes, sql`other.id`)}` : sql``;
   return sql`trim(coalesce(${libraryItems.number}, '')) <> '' AND EXISTS (

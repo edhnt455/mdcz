@@ -17,6 +17,7 @@ export interface DownloadCallbacks {
   onSceneProgress?: (downloaded: number, total: number) => void;
   /** Reports the exact remote URLs that produced the finalized local scene image set for this scrape. */
   onResolvedSceneImageUrls?: (urls: string[] | undefined) => void;
+  onPrimarySource?: (key: PrimaryImageKey, url: string) => void;
   onDerivedPosterSource?: (url: string) => void;
   /** Force a primary image to refresh even when its keep flag is enabled. */
   forceReplace?: Partial<Record<RefreshableAssetKey, boolean>>;

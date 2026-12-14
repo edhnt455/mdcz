@@ -9,12 +9,12 @@ import type { FileInfo, SubtitleTag } from "@mdcz/shared/types";
 
 // `\d{3,4}P` also reads back the `<height>p` version labels, whose heights come from probing (e.g. 800p).
 const RESOLUTION_PATTERNS = [/\b8K\b/iu, /\b4K\b/iu, /\b\d{3,4}P\b/iu];
-const PART_PATTERN = /([-_.\s](?:CD|PART|EP)[-_\s]?(\d{1,2}))(?=$|[-_.\s])/giu;
+const PART_PATTERN = /([-_.\s](?:CD|PART|DISC|EP)[-_\s]?(\d{1,2}))(?=$|[-_.\s])/giu;
 const FC2_JP_PART_PATTERN = /([-_.\s](前番|前編|後番|後編))(?=$|[-_.\s])/gu;
 const FC2_CIRCLED_PART_DIGITS = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"] as const;
 const FC2_RAW_NUMBER_WITH_CIRCLED_SUFFIX_PATTERN =
   /(FC2(?:[-_.\s]?PPV)?[-_.\s]?\d{5,})([-_.\s](?:.+?[-_.\s])?([①②③④⑤⑥⑦⑧⑨]))$/iu;
-const TRAILING_PART_PATTERN = /[-_.\s](?:CD|PART|EP)[-_\s]?\d{1,2}$/iu;
+const TRAILING_PART_PATTERN = /[-_.\s](?:CD|DISC|PART|EP)[-_\s]?\d{1,2}$/iu;
 const TRAILING_FC2_JP_PART_PATTERN = /[-_.\s](?:前番|前編|後番|後編)$/u;
 const TRAILING_BARE_PART_PATTERN = /[-_.\s][1-9]$/u;
 const TRAILING_ALPHA_PART_PATTERN = /[-_.\s][A-Z]$/iu;
@@ -130,25 +130,47 @@ const formatFirstCapture = (prefix: string): NonNullable<NumberExtractionRule["f
   return (match) => `${prefix}-${match[1]}`;
 };
 
-// Caribbeancompr is a separate studio that shares Caribbeancom's prefix.
-const DATE_SEQUENCE_STUDIO = "(?<studio>1PON(?:DO)?|10MU(?:SUME)?|CARIB(?:BEANCOM)?(?!PR))";
-const DATE_SEQUENCE = String.raw`(?<date>\d{6})[-_](?<sequence>\d{2,3})`;
+// Caribbeancompr is a separate studio that shares Caribbeancom's prefix. Surnames end or start with "mura"
+// (`Nakamura`, `Murakami`), so that tag alone must not touch other letters.
+const KIN8_TAG = /KIN8(?:TENGOKU)?[-_\s]?(?=\d)/giu;
+const DATE_SEQUENCE_STUDIO =
+  "(?<studio>1PON(?:DO)?|10MU(?:SUME)?|CARIB(?:BEANCOM)?(?:PR)?|PACO(?:PACOMAMA)?|MURAMURA|(?<![A-Z])MURA(?![A-Z]))";
+const DATE_SEQUENCE = String.raw`(?<date>\d{6})[-_](?<sequence>\d{2,4})`;
+// Canonical prefix, separator and sequence length of each date-sequence studio.
+const DATE_SEQUENCE_FORMATS: Record<string, { separator: string; sequence: RegExp }> = {
+  "1PON": { separator: "_", sequence: /^\d{3}$/u },
+  "10MU": { separator: "_", sequence: /^\d{2}$/u },
+  CARIB: { separator: "-", sequence: /^\d{3}$/u },
+  CARIBPR: { separator: "_", sequence: /^\d{3}$/u },
+  PACO: { separator: "_", sequence: /^\d{3}$/u },
+  MURA: { separator: "_", sequence: /^\d{3,4}$/u },
+};
 // Studio tags lead (`1pon-100524_001`) or trail (`100524_001-1pon`) the number.
 const TAGGED_DATE_SEQUENCE_PATTERNS = [
-  new RegExp(String.raw`${DATE_SEQUENCE_STUDIO}[-_.\s]*${DATE_SEQUENCE}(?!\d)`, "iu"),
-  new RegExp(String.raw`(?<!\d)${DATE_SEQUENCE}[-_.\s]*${DATE_SEQUENCE_STUDIO}`, "iu"),
+  new RegExp(String.raw`${DATE_SEQUENCE_STUDIO}[-_.\s]*${DATE_SEQUENCE}(?!\d)`, "giu"),
+  new RegExp(String.raw`(?<!\d)${DATE_SEQUENCE}[-_.\s]*${DATE_SEQUENCE_STUDIO}`, "giu"),
 ];
 
-const extractTaggedDateSequence = (fileName: string): string | undefined => {
+/** The studio and its own label of a date-sequence number that names its studio, e.g. `1PON` and `100524_001`. */
+export const readTaggedDateSequence = (text: string): { studio: string; label: string } | undefined => {
   for (const pattern of TAGGED_DATE_SEQUENCE_PATTERNS) {
-    const groups = fileName.match(pattern)?.groups;
-    if (!groups) continue;
-    const tag = groups.studio.toUpperCase();
-    const studio = tag.startsWith("CARIB") ? "CARIB" : tag.slice(0, 4);
-    if ((studio === "10MU") !== (groups.sequence.length === 2)) continue;
-    return `${studio}-${groups.date}${studio === "CARIB" ? "-" : "_"}${groups.sequence}`;
+    for (const { groups } of text.matchAll(pattern)) {
+      if (!groups) continue;
+      const tag = groups.studio.toUpperCase();
+      const studio = tag.startsWith("CARIB") ? (tag.endsWith("PR") ? "CARIBPR" : "CARIB") : tag.slice(0, 4);
+      const format = DATE_SEQUENCE_FORMATS[studio];
+      if (!format?.sequence.test(groups.sequence)) continue;
+      return { studio, label: `${groups.date}${format.separator}${groups.sequence}` };
+    }
   }
   return undefined;
+};
+
+/** A number the user typed, with its studio spelled the way file names are read (`PACOPACOMAMA-…` → `PACO-…`). */
+export const normalizeTypedNumber = (number: string): string => {
+  const typed = number.trim().toUpperCase();
+  const tagged = readTaggedDateSequence(typed);
+  return tagged ? `${tagged.studio}-${tagged.label}` : typed.replace(KIN8_TAG, "KIN8-");
 };
 
 const ORDERED_NUMBER_EXTRACTION_RULES: NumberExtractionRule[] = [
@@ -185,12 +207,12 @@ export const extractNumber = (
   keywords: FilenameKeywords = DEFAULT_FILENAME_KEYWORDS,
 ): string => {
   const cleanedName = stripFilenameKeywords(fileName.replace(COMMON_DOMAIN_PATTERN, "-"), keywords);
-  const taggedDateSequence = extractTaggedDateSequence(cleanedName);
+  const taggedDateSequence = readTaggedDateSequence(cleanedName);
   if (taggedDateSequence) {
-    return taggedDateSequence;
+    return `${taggedDateSequence.studio}-${taggedDateSequence.label}`;
   }
 
-  const normalized = normalizeRawName(cleanedName, escapeStrings);
+  const normalized = normalizeRawName(cleanedName.replace(KIN8_TAG, "KIN8-"), escapeStrings);
   const rule = ORDERED_NUMBER_EXTRACTION_RULES.find(({ pattern }) => pattern.test(normalized));
   const match = rule ? normalized.match(rule.pattern) : null;
   // A name no rule matches has no number; returning the whole name would become a pseudo-number that queries every
@@ -378,6 +400,35 @@ export const parseFileInfo = (
     resolution: resolutionMatch?.[0],
     part,
   };
+};
+
+export const withPartFromRun = (
+  fileInfo: FileInfo,
+  movieFileNames: readonly string[],
+  rules: FilenameKeywords = DEFAULT_FILENAME_KEYWORDS,
+): FileInfo => {
+  if (fileInfo.part && /^[-_.\s](?:[1-9]|[a-z])$/iu.test(fileInfo.part.suffix))
+    fileInfo = { ...fileInfo, part: undefined };
+  const position = movieFileNames.indexOf(fileInfo.fileName);
+  if (fileInfo.part || position < 0 || movieFileNames.length < 2) return fileInfo;
+
+  const names = movieFileNames.map((name) => name.toUpperCase().split(/[-_.\s]+/u));
+  const [first] = names;
+  const index = first.findIndex((word, at) => names.some((words) => words[at] !== word));
+  const sharedWords = (words: string[]) => words.toSpliced(index, 1).join(" ");
+  if (index < 1 || names.some((words) => sharedWords(words) !== sharedWords(first))) return fileInfo;
+
+  const suffixes = names.map((words) => words[index]);
+  const numbers = suffixes.every((suffix) => /^\d{1,2}$/u.test(suffix))
+    ? suffixes.map(Number)
+    : suffixes.map((suffix) => (/^[A-Z]$/u.test(suffix) ? suffix.charCodeAt(0) - "A".charCodeAt(0) + 1 : 0));
+  if (numbers.toSorted((left, right) => left - right).some((number, at) => number !== at + 1)) return fileInfo;
+
+  // `-C` marks Chinese subtitles in any other name, but is only the third part here.
+  const words = fileInfo.fileName.split(/([-_.\s]+)/u);
+  const suffix = words.splice(index * 2 - 1, 2).join("");
+  const { isSubtitled, subtitleTag } = parseFileInfo(`${words.join("")}${fileInfo.extension}`, [], {}, rules);
+  return { ...fileInfo, isSubtitled, subtitleTag, part: { number: numbers[position], suffix } };
 };
 
 const relativeRetryDirectory = (item: { rootId: string; relativePath: string }): string => {

@@ -1,5 +1,7 @@
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
-import { resolveRootRelativePath } from "@mdcz/media-store";
+import { filesystemPathKey, isPathInside, resolveRootRelativePath } from "@mdcz/media-store";
 import type {
   LibraryRepository,
   PendingActionRepository,
@@ -9,6 +11,7 @@ import type {
 } from "@mdcz/persistence";
 import type { Configuration, DeepPartial } from "@mdcz/shared/config";
 import { toErrorMessage } from "@mdcz/shared/error";
+import { moviePilotResourceIdentity } from "@mdcz/shared/moviePilot";
 import {
   type AmbiguousCandidate,
   ambiguousCandidateSchema,
@@ -34,7 +37,12 @@ import { z } from "@mdcz/shared/zod";
 import type { MaintenanceRuntime } from "../maintenance/MaintenanceRuntime";
 import { committedMovieRows } from "../publication/committedMovie";
 import { withMovieTask } from "../publication/mediaTasks";
+import { acquireOutputDirectories, resolveCanonicalOutputDirectory } from "../publication/outputMutex";
+import { toRootFileRef } from "../publication/outputRefs";
+import { WriteOutput } from "../publication/WriteOutput";
+import { DirectoryInventory } from "../scrape/DirectoryInventory";
 import type { NumberRecognitionService } from "../scrape/NumberRecognitionService";
+import { isStrmFile, parseStrmTarget, prepareMovedStrmContent } from "../scrape/utils/strm";
 import { runtimeLoggerService } from "../shared";
 import { type MediaLibraryService, toPublicationTarget } from "./mediaLibraryService";
 import type { ConfiguredMediaRootService } from "./mediaRootService";
@@ -310,6 +318,72 @@ export class PendingService {
     if (result.status === "failed") throw new Error(result.error);
     this.deps.onLibraryChanged?.();
     this.deps.onChanged?.();
+  }
+
+  async copyAsIs(id: string): Promise<void> {
+    const { pending, library } = await this.deps.repositories();
+    pending.assertAvailable(id);
+    const item = pending.get(id);
+    const lib = item.libraryId ? await this.deps.libraries.get(item.libraryId) : undefined;
+    if (item.deletionJson || item.kind === "uncensored" || lib?.placement !== "copy" || !isStrmFile(item.relativePath))
+      throw new Error("仅支持复制库中待处理的 STRM 文件");
+    if (await this.deps.isMediaBusy()) throw new Error("请等待文件任务完成");
+    const source = resolveRootRelativePath(await this.deps.mediaRoots.get(item.rootId), item.relativePath);
+    if (!isPathInside(lib.sourcePath, source) || !isPathInside(await realpath(lib.sourcePath), await realpath(source)))
+      throw new Error("文件不在来源目录内");
+    const destination = path.join(lib.outputPath, path.relative(lib.sourcePath, source));
+    const target = toRootFileRef(destination, await this.deps.mediaRoots.listRoots());
+    const inventory = new DirectoryInventory();
+    const sourcePath = filesystemPathKey(await inventory.entryPath(source));
+    await withMovieTask(item.movieId ?? source, "原样复制", async () => {
+      const release = await acquireOutputDirectories([destination]);
+      try {
+        const outputRoot = await resolveCanonicalOutputDirectory(lib.outputPath);
+        if (!isPathInside(outputRoot, await resolveCanonicalOutputDirectory(path.dirname(destination))))
+          throw new Error("目标目录超出媒体库范围");
+        const original = await readFile(source);
+        const data = (await prepareMovedStrmContent(source, destination)) ?? original;
+        const title = path.parse(source).name;
+        await new WriteOutput().install([{ targetPath: destination, data }], {
+          protectedMediaFiles: [source],
+          validate: async () => {
+            const existing = await lstat(destination).catch((error) => {
+              if (error.code !== "ENOENT") throw error;
+              return null;
+            });
+            const snapshot = library.publicationSnapshot({ paths: [destination] });
+            if (!(await readFile(source)).equals(original)) throw new Error("来源 STRM 已发生变化，请重试");
+            if (existing || snapshot.files.length || snapshot.assets.length) throw new Error("目标已存在，未覆盖");
+          },
+          commit: () => {
+            pending.assertAvailable(id);
+            if (pending.get(id).updatedAt.getTime() !== item.updatedAt.getTime()) throw new Error("待处理条目已变化");
+            pending.commitPublication(
+              { id: randomUUID(), mediaIdentity: `copy-as-is:${sourcePath}`, number: item.number, title },
+              [
+                {
+                  fileId: randomUUID(),
+                  rootId: target.rootId,
+                  rootRelativePath: target.relativePath,
+                  retainedSourceIdentity: sourcePath,
+                  size: Buffer.byteLength(data),
+                  strmSourceJson: JSON.stringify({
+                    sourcePath,
+                    sha256: createHash("sha256").update(original).digest("hex"),
+                    resourceIdentity: moviePilotResourceIdentity(parseStrmTarget(original.toString("utf8")) ?? ""),
+                  }),
+                },
+              ],
+              { clearFiles: [item] },
+            );
+          },
+        });
+      } finally {
+        release();
+      }
+    });
+    this.deps.onChanged?.();
+    this.deps.onLibraryChanged?.();
   }
 
   async ignore(id: string): Promise<void> {

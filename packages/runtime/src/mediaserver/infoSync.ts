@@ -70,6 +70,14 @@ export const runMediaServerInfoSync = async <TPerson, TDetail>(
     processItem: async (person) => {
       const detail = await options.fetchPersonDetail(person);
       const existing = normalizeExistingPersonSyncState(options.buildExistingState(person, detail));
+      if (
+        options.mode === "missing" &&
+        existing.overview &&
+        existing.premiereDate &&
+        existing.productionYear &&
+        existing.productionLocations?.length
+      )
+        return "skipped";
       const personName = options.getPersonName(person);
       const actorSource = await options.actorSourceProvider.lookup(
         options.configuration,

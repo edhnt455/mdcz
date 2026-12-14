@@ -1,5 +1,12 @@
 import type { Configuration } from "./config";
-import type { DeletionJob, DeletionJobInput, DeletionJobList, DeletionRetryResponse } from "./deletions";
+import type {
+  DeletionBatchInput,
+  DeletionBatchResult,
+  DeletionJob,
+  DeletionJobInput,
+  DeletionJobList,
+  DeletionRetryResponse,
+} from "./deletions";
 import type { EmbyDeletionSettings, EmbyDeletionStatus } from "./embyDeletion";
 import type { LibraryEditJobDto, LibraryEditStartInput } from "./libraryEdit";
 import type { MaintenanceActiveSessionSnapshot } from "./maintenanceTasks";
@@ -49,6 +56,8 @@ import type {
   CrawlerProbeSiteConnectivityInput,
   FileActionInput,
   FileActionResponse,
+  FileCheckInput,
+  FileCheckState,
   HealthResponse,
   IntegrationStatusResponse,
   LibraryAvailabilityInput,
@@ -136,6 +145,8 @@ export interface ServerApiContract {
     clearCompleted(): Promise<{ cleared: number }>;
     detail(input: DeletionJobInput): Promise<DeletionJob>;
     retry(input: DeletionJobInput): Promise<DeletionRetryResponse>;
+    retryBatch(input: DeletionBatchInput): Promise<DeletionBatchResult>;
+    deleteBatch(input: DeletionBatchInput): Promise<DeletionBatchResult>;
   };
   auth: {
     setup(): Promise<AuthSessionDto>;
@@ -212,6 +223,7 @@ export interface ServerApiContract {
     availability(input: LibraryAvailabilityInput): Promise<LibraryAvailabilityResponse>;
     list(input?: LibraryListInput): Promise<LibraryListResponse>;
     matches(input: LibraryMatchesInput): Promise<LibraryMatchesResponse>;
+    checkFiles(input: FileCheckInput): Promise<FileCheckState>;
     summary(input?: LibrarySummaryInput): Promise<LibrarySummaryResponse>;
     facet(input: LibraryFacetInput): Promise<LibraryFacetOption[]>;
     detail(input: LibraryDetailInput): Promise<LibraryDetailResponse>;
@@ -242,6 +254,7 @@ export interface ServerApiContract {
     retry(input: PendingRetryInput): Promise<PendingRetryResponse>;
     retryNumberRecognition(input: PendingIdInput): Promise<PendingDetailResponse>;
     confirmUncensored(input: PendingConfirmUncensoredInput): Promise<PendingActionResponse>;
+    copyAsIs(input: PendingIdInput): Promise<{ success: true }>;
     ignore(input: PendingIdInput): Promise<{ success: true }>;
     delete(input: PendingIdInput): Promise<PendingActionResponse>;
   };

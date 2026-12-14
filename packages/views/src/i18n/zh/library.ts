@@ -83,6 +83,8 @@ export const library: Messages["library"] = {
   },
   bulk: {
     label: "批量操作",
+    remerge: "按当前规则重新合并",
+    refreshFromSites: "从站点刷新元数据",
     rescrape: "重新刮削",
     rescrapeQueued: (count: number) => `已将 ${count} 部影片加入刮削队列`,
     viewRescrapeProgress: "查看进度",

@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { closeTestServers, createTempRoot, createTestLibrary, createTestServer, loginAsAdmin } from "./app.testSupport";
@@ -93,4 +93,74 @@ it("unifies queued deletions, preserves failure recovery and clears completed ta
   } finally {
     release();
   }
+});
+
+it("indexes a pending STRM copy, keeps its source and refuses an unrelated existing destination", async () => {
+  const source = await createTempRoot("copy-source"),
+    outputPath = await createTempRoot("copy-target");
+  const { fastify, services } = await createTestServer();
+  const token = await loginAsAdmin(fastify);
+  const lib = await createTestLibrary(fastify, token, source, { placement: "copy", outputPath });
+  const { pending, library } = (await services.persistence.getState()).repositories;
+  const relativePath = "example.strm";
+  await writeFile(join(source, relativePath), "video.mp4");
+  pending.upsert({ ...lib, relativePath, kind: "failed" });
+  const item = pending.list()[0];
+  await services.pending.copyAsIs(item.id);
+  expect(await readFile(join(outputPath, relativePath), "utf8")).toContain(join(source, "video.mp4"));
+  expect(await readFile(join(source, relativePath), "utf8")).toBe("video.mp4");
+  expect(pending.list()).toHaveLength(0);
+  expect(library.summary({})).toMatchObject({ total: 1, issues: { noNfo: 0, missingPoster: 0 } });
+  await writeFile(join(outputPath, "other.strm"), "preserve");
+  await writeFile(join(source, "other.strm"), "new");
+  pending.upsert({ ...lib, relativePath: "other.strm", kind: "failed" });
+  await expect(services.pending.copyAsIs(pending.list()[0].id)).rejects.toThrow("目标已存在");
+  expect(await readFile(join(outputPath, "other.strm"), "utf8")).toBe("preserve");
+  expect(pending.list()).toHaveLength(1);
+});
+
+it("reports missing links without touching outputs and rebuilds only a requested missing link", async () => {
+  const source = await createTempRoot("check-source"),
+    outputPath = await createTempRoot("check-output");
+  const { fastify, services } = await createTestServer();
+  const token = await loginAsAdmin(fastify);
+  const { rootId, libraryId } = await createTestLibrary(fastify, token, source, { placement: "strm", outputPath });
+  const { library, mediaRoots } = (await services.persistence.getState()).repositories;
+  const output = await mediaRoots.ensurePath(outputPath);
+  const video = join(source, "movie.mp4"),
+    link = join(outputPath, "movie.strm");
+  await writeFile(video, "video");
+  library.writeEntry(
+    {
+      id: "m",
+      title: "movie",
+      assets: [{ kind: "link", published: true, rootId: output.id, relativePath: "movie.strm", uri: link }],
+    },
+    [{ fileId: "f", rootId, rootRelativePath: "movie.mp4" }],
+  );
+  const check = async (assetId?: string) => {
+    const state = await services.library.checkFiles({ libraryId, action: assetId ? "rebuild" : "start", assetId });
+    await expect.poll(() => state.running).toBe(false);
+    expect(state.error).toBeUndefined();
+    return state.report?.issues;
+  };
+  const issues = await check();
+  expect(issues).toMatchObject([{ kind: "missingLink", assetId: expect.any(String) }]);
+  await expect(readFile(link)).rejects.toMatchObject({ code: "ENOENT" });
+  await writeFile(link, "custom");
+  expect(await check(issues?.[0].assetId)).toMatchObject([{ kind: "broken" }]);
+  expect(await readFile(link, "utf8")).toBe("custom");
+  const { unlink } = await import("node:fs/promises");
+  await unlink(link);
+  const missing = await check();
+  expect(await check(missing?.[0].assetId)).toEqual([]);
+  expect((await readFile(link, "utf8")).trim()).toBe(video);
+  expect(await readFile(video, "utf8")).toBe("video");
+  const next = join(source, "new.mp4");
+  await writeFile(next, "replacement");
+  await services.library.relink({ fileId: "f", rootId, relativePath: "new.mp4" });
+  expect((await readFile(link, "utf8")).trim()).toBe(next);
+  await writeFile(link, "custom");
+  await services.library.relink({ fileId: "f", rootId, relativePath: "movie.mp4" });
+  expect(await readFile(link, "utf8")).toBe("custom");
 });

@@ -92,7 +92,7 @@ export class DownloadManager {
         if (downloaded) {
           context.imageSources.set(downloaded.path, {
             source: plan.imageAlternatives.image_sources?.thumb_url?.[downloaded.url] ?? "unknown",
-            url: downloaded.url,
+            url: downloaded.url === data.thumb_url ? (data.thumb_source_url ?? downloaded.url) : downloaded.url,
           });
         }
         return downloaded?.path;

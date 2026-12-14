@@ -44,7 +44,7 @@ import {
   RefreshCw,
   Trash2,
 } from "lucide-react";
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ComponentType, type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { type LibraryBrowseControls, LibraryBrowsePanel } from "./LibraryBrowsePanel";
@@ -70,8 +70,10 @@ export interface LibraryIndexViewProps {
   onPageSizeChange: (pageSize: LibraryPageSize) => void;
   onSelectAll: () => Promise<LibraryEntryDto[]>;
   onEditEntries?: (entries: LibraryEntryDto[]) => void;
+  onMaintenancePreview?: (entries: LibraryEntryDto[], preset: "refresh_metadata" | "remerge") => Promise<void>;
   onRefreshEntries?: (entries: LibraryEntryDto[]) => Promise<void>;
   refreshBlockedReason?: string;
+  siteRefreshBlockedReason?: string;
   onDeleteEntries: (entries: LibraryEntryDto[]) => void;
   onRemoveFile?: (input: LibraryFileRemoveInput) => Promise<void>;
   onRelinkFile?: (input: LibraryRelinkInput) => Promise<void>;
@@ -106,7 +108,9 @@ export function LibraryIndexView({
   onDeleteEntries,
   onEditEntries,
   onRefreshEntries,
+  onMaintenancePreview,
   refreshBlockedReason,
+  siteRefreshBlockedReason,
   onRemoveFile,
   onRelinkFile,
 }: LibraryIndexViewProps) {
@@ -177,13 +181,14 @@ export function LibraryIndexView({
       setActing(false);
     }
   };
-  useEffect(() => {
-    mainRef.current?.scrollTo({ top: 0 });
-  }, [page, pageSize, selectionKey, sort.sortBy, sort.sortOrder]);
 
   return (
     <TooltipProvider>
-      <main className={cn("h-full overflow-y-auto bg-surface-canvas text-foreground", className)} ref={mainRef}>
+      <main
+        data-scroll-restoration-id="library-list"
+        className={cn("h-full overflow-y-auto bg-surface-canvas text-foreground", className)}
+        ref={mainRef}
+      >
         <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-4 px-6 py-6 lg:px-12 lg:py-8">
           {errorMessage && (
             <div className="flex items-center gap-3 rounded-quiet border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
@@ -212,6 +217,20 @@ export function LibraryIndexView({
                     </Button>
                   </span>
                 )}
+                {onMaintenancePreview &&
+                  (["refresh_metadata", "remerge"] as const).map((preset) => (
+                    <Button
+                      key={preset}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      title={siteRefreshBlockedReason}
+                      disabled={actionsDisabled || !!siteRefreshBlockedReason}
+                      onClick={() => void runSelectionAction((entries) => onMaintenancePreview(entries, preset))}
+                    >
+                      {preset === "refresh_metadata" ? t.library.bulk.refreshFromSites : t.library.bulk.remerge}
+                    </Button>
+                  ))}
                 {onEditEntries && (
                   <Button
                     type="button"
@@ -343,6 +362,12 @@ export function LibraryIndexView({
                     linkComponent={LinkComponent}
                     selectionDisabled={selectionDisabled || isLoading}
                     selected={selection.entries.has(entry.id)}
+                    onPreview={
+                      onMaintenancePreview
+                        ? () => void runSelectionAction(() => onMaintenancePreview([entry], "refresh_metadata"))
+                        : undefined
+                    }
+                    previewDisabled={!!siteRefreshBlockedReason || acting || isLoading}
                     onDeleteEntries={onDeleteEntries}
                     onToggleSelected={() => toggleSelected(entry)}
                     onRemoveFile={onRemoveFile}
@@ -488,6 +513,8 @@ export function LibraryDeleteDialog({ entries, submitting = false, onCancel, onC
 }
 
 function LibraryEntryRow({
+  onPreview,
+  previewDisabled,
   entry,
   showAddedDate,
   getImageSrc,
@@ -501,6 +528,8 @@ function LibraryEntryRow({
 }: {
   entry: LibraryEntryDto;
   showAddedDate: boolean;
+  onPreview?: () => void;
+  previewDisabled: boolean;
   getImageSrc: (path: string, entry: LibraryEntryDto) => string;
   linkComponent?: ComponentType<{ children: ReactNode; className?: string; entry: LibraryEntryDto }>;
   selectionDisabled: boolean;
@@ -596,6 +625,19 @@ function LibraryEntryRow({
           </time>
         </div>
         <div className="ml-auto flex items-center gap-1.5 lg:pl-2">
+          {onPreview && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={previewDisabled}
+              title={t.library.bulk.refreshFromSites}
+              aria-label={`${t.library.bulk.refreshFromSites} ${id}`}
+              onClick={onPreview}
+            >
+              <RefreshCw className="size-4" />
+            </Button>
+          )}
           <StatusActionSlot available={entry.available} entry={entry} onDeleteEntries={onDeleteEntries} />
           <div className="flex items-center gap-1">
             {LinkComponent ? (

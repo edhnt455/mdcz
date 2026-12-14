@@ -296,7 +296,7 @@ export class LocalScanService {
         const snapshot = await inventory.loadNfo(nfoPath);
         if (!snapshot) scanError = [scanError, `媒体库记录中的 NFO 不存在：${nfoPath}`].filter(Boolean).join("; ");
         else {
-          crawlerData = snapshot.crawlerData;
+          crawlerData = { ...snapshot.crawlerData, number: snapshot.crawlerData.number || fileInfo.number };
           nfoLocalState = snapshot.localState;
         }
       } catch (error) {

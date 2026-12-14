@@ -58,6 +58,7 @@ export const downloadCrawlerAssets = async (input: {
     input.sources,
   );
   let resolvedSceneImageUrls: string[] | undefined;
+  const primarySources: Partial<Record<"thumb_source_url" | "poster_source_url", string>> = {};
   let derivedPosterSource: string | undefined;
   const assets = await input.downloadManager.downloadAll(
     input.outputDir,
@@ -66,6 +67,10 @@ export const downloadCrawlerAssets = async (input: {
     preparedImageAlternatives,
     {
       ...input.callbacks,
+      onPrimarySource: (key, url) => {
+        primarySources[`${key}_source_url`] = url;
+        input.callbacks?.onPrimarySource?.(key, url);
+      },
       onDerivedPosterSource: (url) => {
         derivedPosterSource = url;
         input.callbacks?.onDerivedPosterSource?.(url);
@@ -88,6 +93,7 @@ export const downloadCrawlerAssets = async (input: {
   );
   const crawlerData = {
     ...input.crawlerData,
+    ...primarySources,
     ...(resolvedSceneImageUrls === undefined ? {} : { scene_images: [...resolvedSceneImageUrls] }),
     ...(derivedPosterSource === undefined ? {} : { poster_source_url: derivedPosterSource }),
   };

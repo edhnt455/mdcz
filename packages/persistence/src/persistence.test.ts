@@ -784,6 +784,8 @@ describe("LibraryRepository", () => {
     const summary = repository.summary({});
     expect(summary).toEqual({
       total: 4,
+      resourceTotal: 4,
+      includeBackdrop: true,
       issues: { missingPoster: 2, missingBackdrop: 2, missingSynopsis: 1, noNfo: 1, duplicate: 2 },
       facets: {
         actors: [
@@ -812,6 +814,7 @@ describe("LibraryRepository", () => {
     await expect(ids({ issues: { noNfo: true } })).resolves.toEqual(["bare"]);
     expect(repository.summary({ includeBackdrop: false })).toEqual({
       ...repository.summary({}),
+      includeBackdrop: false,
       issues: { ...repository.summary({}).issues, missingBackdrop: 0 },
     });
     await expect(ids({ issues: { missingBackdrop: true } })).resolves.toEqual(["bare", "translated"]);

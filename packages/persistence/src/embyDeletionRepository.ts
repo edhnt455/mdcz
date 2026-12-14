@@ -166,6 +166,23 @@ export class EmbyDeletionRepository {
       .run().changes;
   }
 
+  deleteJob(id: string, paused: boolean): boolean {
+    return (
+      this.database.db
+        .delete(embyDeletionEvents)
+        .where(
+          and(
+            eq(embyDeletionEvents.id, id),
+            inArray(
+              embyDeletionEvents.status,
+              paused ? ["pending", "needs_review", "completed", "ignored"] : ["needs_review", "completed", "ignored"],
+            ),
+          ),
+        )
+        .run().changes > 0
+    );
+  }
+
   associationCounts(connectionId?: string) {
     const verified =
       this.database.db

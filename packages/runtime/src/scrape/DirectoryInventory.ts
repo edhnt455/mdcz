@@ -8,7 +8,7 @@ import type { RootFileRef } from "@mdcz/shared/mediaRef";
 import type { FileInfo } from "@mdcz/shared/types";
 import { type ParsedNfoSnapshot, parseNfoSnapshot } from "../maintenance/nfoSnapshot";
 import { isPrimaryVideoFile } from "./media/generatedSidecarVideos";
-import { parseFileInfo } from "./utils/number";
+import { parseFileInfo, withPartFromRun } from "./utils/number";
 
 export class DirectoryInventory {
   readonly registeredNfos = new Map<string, readonly string[]>();
@@ -19,6 +19,26 @@ export class DirectoryInventory {
       this.resolvedFileInfos.get(filesystemPathKey(path)) ??
       parseFileInfo(path, rules?.filenameIgnoreTokens, rules?.numberMappings, rules)
     );
+  }
+  private readonly runs = new WeakMap<readonly Dirent[], Map<string, string[]>>();
+  async resolvePart(path: string, rules?: Configuration["scrape"]): Promise<FileInfo> {
+    const info = this.fileInfo(path, rules);
+    if (!info.number || !/(?:[-_.\s])(?:[a-z]|\d{1,2})(?=$|[-_.\s])/iu.test(info.fileName)) return info;
+    const directory = dirname(path);
+    const entries = await this.mediaEntries(directory);
+    let groups = this.runs.get(entries);
+    if (!groups) {
+      groups = new Map<string, string[]>();
+      for (const entry of entries) {
+        const member = this.fileInfo(join(directory, entry.name), rules);
+        const key = member.number.toUpperCase();
+        const names = groups.get(key) ?? [];
+        names.push(member.fileName);
+        groups.set(key, names);
+      }
+      this.runs.set(entries, groups);
+    }
+    return withPartFromRun(info, groups.get(info.number.toUpperCase()) ?? [], rules);
   }
   private readonly directoryPaths = new Map<string, Promise<string>>();
   private readonly directories = new Map<string, Promise<readonly Dirent[]>>();

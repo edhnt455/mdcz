@@ -12,6 +12,7 @@ import { LibraryHealthPanel } from "./LibraryHealthPanel";
 
 export interface LibrariesViewProps {
   libraries: MediaLibraryDto[];
+  fileChecks?: (library: MediaLibraryDto) => ReactNode;
   loading?: boolean;
   errorMessage?: string | null;
   /** Server only: automation levels and discovery need the always-on server. */
@@ -36,6 +37,7 @@ export interface LibrariesViewProps {
 
 export function LibrariesView({
   libraries,
+  fileChecks,
   loading = false,
   errorMessage,
   showAutomation,
@@ -179,6 +181,7 @@ export function LibrariesView({
                 onViewIssue={(issue) => onViewIssue(library, issue)}
                 onViewPending={() => onViewPending(library)}
               />
+              {fileChecks?.(library)}
             </article>
           ))}
         </section>

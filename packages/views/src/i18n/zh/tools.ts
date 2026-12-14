@@ -1,6 +1,51 @@
 import type { Messages } from "../en";
 
 export const tools: Messages["tools"] = {
+  nameMappings: {
+    check: "检查全库艺名",
+    cancel: "取消检查",
+    hint: "启用后会在线核对新入库演员，结果缓存 90 天。选择一组名称后保存才会生效。",
+    failed: "失败",
+    actors: "演员",
+    genres: "标签",
+    studio: "片商",
+    publisher: "发行商",
+    director: "导演",
+    series: "系列",
+    name: "规范名称",
+    aliases: "别名，用逗号分隔",
+    lookup: "查询其他艺名",
+    save: "保存映射",
+    remove: "移除",
+    empty: "暂无映射",
+    none: "未找到其他艺名",
+    saved: "已保存",
+    field: "字段",
+  },
+  subtitleMatcher: {
+    directory: "字幕文件夹",
+    directoryPlaceholder: "输入存放字幕的文件夹路径",
+    hint: "包含所有子文件夹。按文件名中的番号和分段匹配，已有的字幕不会被覆盖。",
+    match: "匹配字幕",
+    matching: "正在匹配…",
+    copying: "正在复制…",
+    confirmTitle: (count: number) => `复制 ${count} 个字幕？`,
+    confirmDescription: (movies: number, skipped: string) =>
+      `字幕将复制到 ${movies} 部影片旁，原文件保留不动。复制后无法一键撤销。${skipped && `\n将跳过：${skipped}`}`,
+    confirmCopy: "复制",
+    done: (count: number, movies: number) => `已为 ${movies} 部影片添加 ${count} 个字幕`,
+    nothingToCopy: "没有需要复制的字幕",
+    noSubtitles: "文件夹中没有字幕文件",
+    copyFailed: "字幕复制失败",
+    skipped: ({ existing, unmatched, failed }) =>
+      [
+        failed && `${failed} 个复制失败，详见日志`,
+        existing && `${existing} 个已存在`,
+        unmatched && `${unmatched} 个没有对应影片`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+  },
   connectionCheck: {
     stepLabels: {
       server: "服务可访问",

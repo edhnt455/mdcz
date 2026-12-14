@@ -1,8 +1,10 @@
 import { toErrorMessage } from "@mdcz/shared/error";
+import type { FileCheckInput } from "@mdcz/shared/serverDtos";
+import { Button } from "@mdcz/ui";
 import { prepareMaintenanceSetup } from "@mdcz/views/adapters";
 import { useT } from "@mdcz/views/i18n";
 import { LibrariesView } from "@mdcz/views/libraries";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { api } from "../client";
@@ -37,6 +39,7 @@ export function LibrariesPage() {
   return (
     <LibrariesView
       libraries={libraries}
+      fileChecks={(library) => <FileChecks key={library.id} libraryId={library.id} revision={library.updatedAt} />}
       summaries={Object.fromEntries(libraries.map((library, index) => [library.id, summaryQs[index]?.data]))}
       pendingCounts={pendingCounts}
       cloudDriveEvents={integrationsQ.data?.cloudDrive.libraries}
@@ -88,3 +91,74 @@ export function LibrariesPage() {
 export const Route = createFileRoute("/libraries")({
   component: LibrariesPage,
 });
+
+function FileChecks({ libraryId, revision }: { libraryId: string; revision: string }) {
+  const t = useT().libraries.health;
+  const client = useQueryClient();
+  const queryKey = ["file-check", libraryId, revision];
+  const status = useQuery({
+    queryKey,
+    queryFn: () => api.library.checkFiles({ libraryId, action: "status" }),
+    retry: false,
+    refetchInterval: (q) => (q.state.data?.running ? 750 : false),
+  });
+  const command = useMutation({
+    mutationFn: (input: Omit<FileCheckInput, "libraryId">) => api.library.checkFiles({ libraryId, ...input }),
+    onSuccess: (data) => client.setQueryData(queryKey, data),
+  });
+  const { running, checked, total, report, error } = status.data ?? {};
+  const busy = status.isPending || command.isPending;
+  return (
+    <section className="mt-3 space-y-2 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => command.mutate({ action: running ? "cancel" : "start" })}
+        >
+          {running ? t.cancel : t.check}
+        </Button>
+        {running && (
+          <span role="status">
+            {t.checked} {checked} / {total}
+          </span>
+        )}
+        {report && (
+          <span className="text-xs text-muted-foreground">
+            {t.last} {new Date(report.completedAt).toLocaleString()} · {t.checked} {report.checked}
+          </span>
+        )}
+      </div>
+      {(error || status.error || command.error) && (
+        <p role="alert" className="text-destructive">
+          {error || toErrorMessage(status.error ?? command.error)}
+        </p>
+      )}
+      {report &&
+        (!report.issues.length ? (
+          <p>{t.healthy}</p>
+        ) : (
+          <ul className="max-h-64 overflow-auto divide-y">
+            {report.issues.map(({ path, kind, assetId }, index) => (
+              <li key={assetId ?? path + index} className="flex items-center gap-3 py-2">
+                <span className="shrink-0">{t[kind]}</span>
+                <span className="break-all text-xs">{path}</span>
+                {assetId && (
+                  <Button
+                    className="ml-auto"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy || running}
+                    onClick={() => command.mutate({ action: "rebuild", assetId })}
+                  >
+                    {t.rebuild}
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ))}
+    </section>
+  );
+}

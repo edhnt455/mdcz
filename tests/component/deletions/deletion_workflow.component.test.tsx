@@ -51,6 +51,7 @@ test("manual cleanup confirms the selected library record and shows its result",
     onFilterChange: vi.fn(),
     onSelect: vi.fn(),
     onRetry: vi.fn(),
+    onBatch: vi.fn(),
     onRefresh: vi.fn(),
     onClearCompleted: vi.fn(),
     onOpenScrape: vi.fn(),
@@ -85,6 +86,7 @@ test("workbench displays live progress for library deletion", async () => {
       onFilterChange={vi.fn()}
       onSelect={vi.fn()}
       onRetry={vi.fn()}
+      onBatch={vi.fn()}
       onRefresh={vi.fn()}
       onClearCompleted={vi.fn()}
       onOpenScrape={vi.fn()}
@@ -109,6 +111,7 @@ test("workbench isolates movie errors, shows persisted steps and retries only th
         onFilterChange={setFilter}
         onSelect={(id) => setSelected(jobs.find((item) => item.id === id) ?? jobs[0])}
         onRetry={onRetry}
+        onBatch={vi.fn()}
         onRefresh={vi.fn()}
         onClearCompleted={vi.fn()}
         onOpenScrape={vi.fn()}
@@ -138,6 +141,7 @@ test("workbench isolates movie errors, shows persisted steps and retries only th
       onFilterChange={vi.fn()}
       onSelect={vi.fn()}
       onRetry={onRetry}
+      onBatch={vi.fn()}
       onRefresh={vi.fn()}
       onClearCompleted={vi.fn()}
       onOpenScrape={vi.fn()}
@@ -157,6 +161,7 @@ test("workbench clears finished records regardless of the filter and disables cl
     onFilterChange: vi.fn(),
     onSelect: vi.fn(),
     onRetry: vi.fn(),
+    onBatch: vi.fn(),
     onRefresh: vi.fn(),
     onOpenScrape: vi.fn(),
     onClearCompleted,

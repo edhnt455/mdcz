@@ -28,7 +28,7 @@ export const resolveFileInfoWithSubtitles = async (
   const rules = options.filenameRules;
   const parsedFileInfo =
     options.parsedFileInfo ??
-    options.inventory?.fileInfo(filePath, rules) ??
+    (await options.inventory?.resolvePart(filePath, rules)) ??
     parseFileInfo(filePath, rules?.filenameIgnoreTokens, rules?.numberMappings, rules);
   const subtitleSidecars = options.subtitleSidecars ?? (await findSubtitleSidecars(filePath, options.inventory, rules));
   const subtitleTag = preferSubtitleTag(

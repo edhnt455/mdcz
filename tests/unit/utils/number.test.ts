@@ -1,4 +1,9 @@
-import { expandScrapeRetryItems, extractNumber, parseFileInfo } from "@mdcz/runtime/scrape/utils/number";
+import {
+  expandScrapeRetryItems,
+  extractNumber,
+  parseFileInfo,
+  withPartFromRun,
+} from "@mdcz/runtime/scrape/utils/number";
 import type { FilenameKeywords } from "@mdcz/shared/filenameKeywords";
 import { describe, expect, it } from "vitest";
 
@@ -33,6 +38,7 @@ describe("extractNumber", () => {
   it("extracts canonical numbers after stripping filename noise", () => {
     const cases = [
       { input: "ABC-123-C-CD1", expected: "ABC-123" },
+      { input: "100524-001-DISC-02", expected: "100524-001" },
       { input: "ABC-123-中文字幕", expected: "ABC-123" },
       { input: "MNGS-051ch", expected: "MNGS-051" },
       { input: "FC2-PPV-123456-U", expected: "FC2-123456" },
@@ -80,6 +86,11 @@ describe("parseFileInfo", () => {
   it("ignores configured literal tokens without changing the original file identity", () => {
     const filePath = "/tmp/[7SiS-001]+ ABF-252-CD2.mkv";
 
+    expect(parseFileInfo("ABC-123-DISC2.mp4").part).toEqual({ number: 2, suffix: "-DISC2" });
+    const second = parseFileInfo("ABC-123-2.mp4");
+    expect(withPartFromRun(second, ["ABC-123-2"]).part).toBeUndefined();
+    expect(withPartFromRun(second, ["ABC-123-1", "ABC-123-2"]).part?.number).toBe(2);
+    expect(withPartFromRun(second, ["ABC-123-2", "ABC-123-3"]).part).toBeUndefined();
     expect(parseFileInfo(filePath).number).toBe("7SIS-001");
     expect(parseFileInfo(filePath, ["[7sis-001]+"])).toMatchObject({
       filePath,

@@ -5,7 +5,7 @@ import { acquireMediaTask } from "./mediaTasks";
 
 let registration = Promise.resolve();
 
-const resolveCanonicalOutputDirectory = async (directory: string): Promise<string> => {
+export const resolveCanonicalOutputDirectory = async (directory: string): Promise<string> => {
   try {
     return await canonicalPath(directory);
   } catch (error) {

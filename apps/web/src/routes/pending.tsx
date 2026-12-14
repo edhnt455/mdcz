@@ -111,6 +111,21 @@ export function PendingPage({ newFiles = false }: { newFiles?: boolean } = {}) {
             await submit(input.id, "action", () => api.pending.confirmUncensored(input))
           }
           onDelete={async (id) => await submit(id, "delete", () => api.pending.delete({ id }))}
+          onCopyAsIs={async (ids) => {
+            const copied: string[] = [];
+            try {
+              for (const id of ids) {
+                await api.pending.copyAsIs({ id });
+                copied.push(id);
+              }
+              toast.success(t.pending.copied);
+            } catch (error) {
+              toast.error(`${copied.length}/${ids.length} · ${toErrorMessage(error)}`);
+            } finally {
+              removeSubmitted(copied);
+              await refresh();
+            }
+          }}
           onIgnore={async (id) => {
             try {
               await api.pending.ignore({ id });

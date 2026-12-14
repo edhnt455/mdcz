@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { atomicWriteFile } from "@mdcz/media-store";
 import type { LibraryEntryRecord } from "@mdcz/persistence";
 import {
   createRecentAcquisitionsFromEntries,
@@ -9,10 +12,15 @@ import {
   toLibraryEntryDto,
   toLibraryEntryFilter,
 } from "@mdcz/runtime/library";
+import { createVideoProbe } from "@mdcz/runtime/scrape/utils/video";
 import type { Configuration } from "@mdcz/shared/config";
+import { toErrorMessage } from "@mdcz/shared/error";
 import { libraryAvailability } from "@mdcz/shared/libraryAvailability";
 import type { LibraryDeletionResponse } from "@mdcz/shared/pending";
 import type {
+  FileCheckInput,
+  FileCheckState,
+  FileReport,
   LibraryAvailabilityInput,
   LibraryAvailabilityResponse,
   LibraryDetailResponse,
@@ -29,6 +37,7 @@ import type {
   OverviewSummaryResponse,
 } from "@mdcz/shared/serverDtos";
 import type { ActorProfile } from "@mdcz/shared/types";
+import { inspectLibraryFiles } from "./inspectLibraryFiles";
 import type { LibraryDeletionService } from "./libraryDeletionService";
 import type { MediaRootService } from "./mediaRootService";
 import type { ServerPersistenceService } from "./persistenceService";
@@ -56,6 +65,64 @@ export class LibraryService {
     ]);
     const entries = await state.repositories.library.listEntries(filter);
     return { entries: await Promise.all(entries.map((entry) => this.toDto(entry, rootMap, false))) };
+  }
+
+  private readonly checks = new Map<string, { state: FileCheckState; controller: AbortController; key: string }>();
+  async checkFiles({ libraryId, action, assetId }: FileCheckInput): Promise<FileCheckState> {
+    const library = await this.libraries.get(libraryId);
+    const key = createHash("sha256")
+      .update(JSON.stringify([libraryId, library.createdAt, library.sourcePath, library.outputPath, library.placement]))
+      .digest("hex");
+    const path = `${this.persistence.databasePath}.check-${key}.json`;
+    let job = this.checks.get(libraryId);
+    if (job?.key !== key) {
+      job?.controller.abort();
+      const report = await readFile(path, "utf8")
+        .then((text) => JSON.parse(text) as FileReport)
+        .catch((error) => {
+          if (error.code !== "ENOENT") throw error;
+          return undefined;
+        });
+      job = this.checks.get(libraryId);
+      if (job?.key !== key) {
+        job = { key, controller: new AbortController(), state: { running: false, checked: 0, total: 0, report } };
+        this.checks.set(libraryId, job);
+      }
+    }
+    const { state } = job;
+    if (action === "cancel") job.controller.abort();
+    if (action === "status" || action === "cancel" || state.running) return state;
+    if (action === "rebuild" && (!assetId || !state.report?.issues.some((issue) => issue.assetId === assetId)))
+      throw new Error("请重新检查链接");
+    job.controller = new AbortController();
+    const { signal } = job.controller;
+    Object.assign(state, { running: true, checked: 0, total: 0, error: undefined });
+    const run = async () => {
+      try {
+        const { repositories } = await this.persistence.getState();
+        const entries = await repositories.library.listEntries({
+          pathPrefixes: [library.sourcePath, library.outputPath].filter(Boolean),
+        });
+        const report = await inspectLibraryFiles(
+          entries,
+          await this.loadRootMap(),
+          library,
+          state,
+          signal,
+          action === "rebuild" ? assetId : undefined,
+        );
+        signal.throwIfAborted();
+        await atomicWriteFile(path, JSON.stringify(report));
+        state.report = report;
+        this.invalidateAvailability();
+      } catch (error) {
+        if (!signal.aborted) state.error = toErrorMessage(error);
+      } finally {
+        state.running = false;
+      }
+    };
+    void run();
+    return state;
   }
 
   async summary(input: LibrarySummaryInput): Promise<LibrarySummaryResponse> {
@@ -107,18 +174,18 @@ export class LibraryService {
   }
 
   async relink(input: { fileId: string; rootId: string; relativePath: string }): Promise<LibraryDetailResponse> {
-    const root = await this.mediaRoots.get(input.rootId);
-    const state = await this.persistence.getState();
-    const current = await state.repositories.library.getEntryByFileId(input.fileId);
+    const roots = await this.loadRootMap();
     const entry = await relinkLibraryFile({
       ...input,
-      root,
-      files: current.files,
-      resolveRoot: (id) => this.mediaRoots.get(id),
-      relink: (file) => state.repositories.library.relinkFile(file),
+      library: (await this.persistence.getState()).repositories.library,
+      roots,
+      configuration: await this.getConfiguration(),
+      probeVideo: this.probeVideo,
     });
-    return { entry: await this.toDto(entry, await this.loadRootMap(), true) };
+    this.invalidateAvailability();
+    return { entry: await this.toDto(entry, roots, true) };
   }
+  private readonly probeVideo = createVideoProbe();
 
   async availability(input: LibraryAvailabilityInput): Promise<LibraryAvailabilityResponse> {
     const state = await this.persistence.getState();

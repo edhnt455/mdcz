@@ -211,6 +211,9 @@ export const pending = {
   deleting: "Submitting…",
   deleteWorking: "Submitting deletion. Track execution progress in the workbench.",
   deleted: "STRM and 115 source file deleted",
+  copyAsIs: "Copy as-is",
+  copyConfirm: "Copy and index this STRM without creating an NFO or overwriting existing files?",
+  copied: "Copied and indexed",
   ignoreConfirm: "Remove this file from the pending list? The file stays where it is.",
   confirmTypes: {
     umr: "Cracked (UMR)",

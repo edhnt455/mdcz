@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createServerActorSourceProvider } from "./actorSourceFactory";
 
 class FakeNetworkClient {
+  readonly setDomainLimit = vi.fn();
   readonly getJson = vi.fn(async () => ({}));
   readonly getText = vi.fn(async () => "");
   readonly getContent = vi.fn(async () => new Uint8Array());

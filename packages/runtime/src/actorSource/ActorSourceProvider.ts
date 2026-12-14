@@ -173,6 +173,23 @@ export class ActorSourceProvider {
     });
   }
 
+  async lookupStageNames(configuration: Configuration, name: string): Promise<string[]> {
+    const key = normalizeActorName(name);
+    const warnings: string[] = [];
+    for (const source of ["avbase", "minnano"] as const) {
+      const result = await this.lookupSource(source, configuration, { name });
+      if (!result.success) {
+        warnings.push(...result.warnings);
+        continue;
+      }
+      const talent = result.profile ? [result.profile.name, ...(result.profile.aliases ?? [])] : [];
+      // A search can return another performer; only one who used the asked name is a match.
+      if (talent.some((each) => normalizeActorName(each) === key)) return toUniqueActorNames([name, ...talent]);
+    }
+    if (warnings.length > 0) throw new Error(warnings.join("\n"));
+    return [name];
+  }
+
   private async lookupSource(
     sourceName: ActorSourceName,
     configuration: Configuration,

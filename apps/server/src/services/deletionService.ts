@@ -8,7 +8,8 @@ import {
 } from "@mdcz/persistence";
 import { mediaPathOwnership } from "@mdcz/runtime/library";
 import type { PendingService } from "@mdcz/runtime/library/pendingService";
-import type { DeletionJob, DeletionJobList, DeletionRetryResponse } from "@mdcz/shared/deletions";
+import type { DeletionBatchResult, DeletionJob, DeletionJobList, DeletionRetryResponse } from "@mdcz/shared/deletions";
+import { toErrorMessage } from "@mdcz/shared/error";
 import type { StrmCloudBinding } from "@mdcz/shared/moviePilot";
 import { type LibraryDeletionTarget, pendingItemSchema } from "@mdcz/shared/pending";
 import type { ServerConfigService } from "./configService";
@@ -223,6 +224,49 @@ export class DeletionService {
         new ScrapeConflictRepository(database).clearCompleted() +
         new PendingActionRepository(database).clearCompletedDeletions(),
     }))();
+  }
+
+  async deleteBatch(ids: string[]): Promise<DeletionBatchResult> {
+    const { database } = await this.deps.persistence.getState();
+    const configuration = await this.deps.config.get();
+    const events = new EmbyDeletionRepository(database);
+    const conflicts = new ScrapeConflictRepository(database);
+    const actions = new PendingActionRepository(database);
+    const result = database.sqlite.transaction(() => {
+      const result: DeletionBatchResult = { processed: [], failed: [] };
+      for (const id of new Set(ids)) {
+        let deleted = false;
+        if (id.startsWith("emby/")) {
+          const key = id.slice(5);
+          if (!(this.deps.isRunning?.("emby", key) ?? this.deps.emby.processing.has(key)))
+            deleted = events.deleteJob(key, configuration.embyDeletion.mode === "off");
+        } else if (id.startsWith("duplicate/")) {
+          const key = id.slice(10);
+          if (!(this.deps.isRunning?.("duplicate", key) ?? this.deps.scrape.conflicts.isRunning(key)))
+            deleted = conflicts.deleteJob(key);
+        } else if (id.startsWith("action/")) {
+          deleted = actions.deleteJob(id.slice(7));
+        }
+        if (deleted) result.processed.push(id);
+        else result.failed.push({ id, error: "任务不存在、正在执行或排队，请刷新后重试" });
+      }
+      return result;
+    })();
+    this.deps.invalidate?.();
+    return result;
+  }
+
+  async retryBatch(ids: string[]): Promise<DeletionBatchResult> {
+    const result: DeletionBatchResult = { processed: [], failed: [] };
+    for (const id of new Set(ids)) {
+      try {
+        await this.retry(id);
+        result.processed.push(id);
+      } catch (error) {
+        result.failed.push({ id, error: toErrorMessage(error) });
+      }
+    }
+    return result;
   }
 
   async resolveManually(id: string): Promise<{ success: true }> {

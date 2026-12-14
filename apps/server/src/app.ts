@@ -57,6 +57,7 @@ import { RuntimeLogService } from "./services/runtimeLogService";
 import { ScanQueueService } from "./services/scanQueueService";
 import { ScrapeService, type ScrapeServiceResources } from "./services/scrapeService";
 import { ServerPathService } from "./services/serverPathService";
+import { StageNameChecker } from "./services/stageNameChecker";
 import { SubtitleUpdateService, subtitleUpdateInputSchema } from "./services/subtitleUpdateService";
 import { SystemService } from "./services/systemService";
 import { ToolsService } from "./services/toolsService";
@@ -143,6 +144,15 @@ export const buildServer = (options: BuildServerOptions = {}): ServerApp => {
     createServerActorSourceProvider(networkClient, actorImageService, async () =>
       (await libraries.list()).flatMap((library) => [library.sourcePath, library.outputPath].filter(Boolean)),
     );
+  const stageLogger = runtimeLoggerService.getLogger("StageNames");
+  const stageNames = new StageNameChecker({
+    filePath: path.join(config.runtimePaths.dataDir, "actor-stage-names.json"),
+    actorSources: actorSourceProvider,
+    configuration: () => config.get(),
+    logger: stageLogger,
+  });
+  const checkPublished = (actors: string[]) =>
+    void stageNames.checkPublished(actors).catch((error) => stageLogger.warn(String(error)));
   const personSync =
     options.services?.personSync ?? new PersonSyncService(config, taskEvents, { networkClient, actorSourceProvider });
   const unsubscribePersonConfig = config.onChange((event) => personSync.configurationChanged(event.configuration));
@@ -165,7 +175,10 @@ export const buildServer = (options: BuildServerOptions = {}): ServerApp => {
       isMaintenanceBusy: () => maintenance.isBusy,
       imageHostCooldownStore,
       mappingStore,
-      onActorPhotosPublished: (configuration, data) => personSync.published(configuration, data),
+      onActorPhotosPublished: (configuration, data) => {
+        personSync.published(configuration, data);
+        checkPublished(data.actors);
+      },
       aggregationService: options.resources?.aggregationService,
       prepareScrapeItem: options.resources?.prepareScrapeItem,
     });
@@ -202,6 +215,7 @@ export const buildServer = (options: BuildServerOptions = {}): ServerApp => {
       mappingStore,
       onPublished: (directories, configuration, data) => {
         personSync.published(configuration, data);
+        checkPublished(data.actors);
         void notifyMediaServersOfPublish(
           networkClient,
           configuration,
@@ -354,6 +368,8 @@ export const buildServer = (options: BuildServerOptions = {}): ServerApp => {
     tools:
       options.services?.tools ??
       new ToolsService(config, mediaRoots, scrape, persistence, {
+        actorSourceProvider,
+        stageNames,
         networkClient,
         crawlerProvider,
       }),
@@ -415,6 +431,7 @@ export const buildServer = (options: BuildServerOptions = {}): ServerApp => {
     unsubscribePersonConfig();
     unsubscribeLibraryConfig();
     await services.personSync.close();
+    await stageNames.close();
     await services.embyDeletion.close();
     // An in-flight poll submits through library watch, so it ends first.
     const results = await Promise.allSettled([services.qbittorrent.close()]);
