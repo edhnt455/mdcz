@@ -80,7 +80,7 @@ const fields: Record<FieldKey, FieldText> = {
   "scrape.sites": {
     label: "Site order",
     description:
-      "Check a site to scrape it. Move rows to set priority. Unchecked sites keep their position and are skipped.",
+      "Check the sites you want to use and move them up or down to set priority. Unchecked sites keep their position and are skipped.",
     aliases: [
       "site priority",
       "order",
@@ -314,7 +314,7 @@ const fields: Record<FieldKey, FieldText> = {
   "download.tagBadges": {
     label: "Enable image watermarks",
     description:
-      "Add badges to selected image types based on movie tags. Use Re-merge to redraw managed posters after tags or badge settings change.",
+      "Adds corner badges to the selected image types based on movie tags. Run Re-merge to redraw managed posters after changing tags or badge settings.",
     aliases: ["badge", "badges", "mark", "corner"],
   },
   "download.tagBadgeTypes": {
@@ -531,8 +531,7 @@ const fields: Record<FieldKey, FieldText> = {
   },
   "jellyfin.lockOverviewAfterSync": {
     label: "Lock person overview after sync",
-    description:
-      "After writing the overview, add Overview to LockedFields so Jellyfin metadata refreshes are less likely to overwrite it.",
+    description: "Locks the biography field in Jellyfin after syncing to help protect it from metadata refreshes.",
   },
   "emby.url": { label: "Emby server URL", aliases: ["media server", "emby", "server"] },
   "emby.apiKey": { label: "Emby API Key" },
@@ -585,7 +584,7 @@ const fields: Record<FieldKey, FieldText> = {
   },
   "automation.qbittorrent.username": {
     label: "qBittorrent username",
-    description: "For older versions. Leave empty if qBittorrent skips authentication for MDCz's address.",
+    description: "For qBittorrent versions before 5.2. Leave empty if qBittorrent skips authentication for MDCz's IP.",
   },
   "automation.qbittorrent.password": { label: "qBittorrent password" },
   "automation.qbittorrent.category": {
@@ -595,12 +594,12 @@ const fields: Record<FieldKey, FieldText> = {
   },
   "notifications.webhookUrl": {
     label: "Webhook URL",
-    description: "Receives every task start and finish as JSON.",
+    description: "Sends a JSON callback to this URL when each task starts and finishes.",
     aliases: ["webhook"],
   },
   "notifications.webhookSecret": {
     label: "Webhook secret",
-    description: "Sent in the x-mdcz-webhook-secret header.",
+    description: "Sent in the x-mdcz-webhook-secret header so the receiver can verify requests.",
   },
   "notifications.channels": {
     label: "Notification channels",
@@ -623,11 +622,11 @@ export const settingsFields = {
   fields,
   llmReasoningDescription: {
     google:
-      "Reasoning fields are omitted by default. Gemini 2.5 Pro and the Gemini 3 series cannot disable reasoning; other models are validated by the server.",
+      "Server default lets the model decide. Gemini 2.5 Pro and the Gemini 3 series cannot disable reasoning; support for other models depends on the server.",
     deepseek:
-      "The toggle and effort are omitted by default; enable to use the server's default effort, or pick low / high / max. Temperature has no effect in thinking mode.",
+      "With Server default, the model decides. If you enable reasoning, use the default effort or pick low, high, or max. Temperature has no effect in thinking mode.",
     default:
-      "Reasoning fields are omitted by default; whether disabling or a specific effort is available is validated by the model and server.",
+      "With Server default, the model decides. Available effort levels and the option to disable reasoning depend on the model and server.",
   },
   search: {
     filterByGroup: (group: string) => `Filter by group: ${group}`,

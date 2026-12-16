@@ -20,6 +20,7 @@ export const settings: Messages["settings"] = {
     noActor: "演员为空",
   },
   options: {
+    actorSource: { local: "本地", gfriends: "gfriends", official: "官方", avbase: "avbase", avjoho: "avjoho" },
     translateEngine: { openai: "LLM 翻译", google: "Google 翻译（免费）", deepl: "DeepL", baidu: "百度翻译" },
     baiduService: { general: "通用文本翻译", llm: "大模型文本翻译" },
     llmReasoning: { default: "服务端默认", disabled: "关闭", low: "低", medium: "中", high: "高" },
@@ -148,7 +149,7 @@ export const settings: Messages["settings"] = {
       folder: [
         "该配置里的 / 或 \\ 会创建多级文件夹；留空则直接放在输出目录",
         "移动视频与字幕或仅输出元数据时，会按文件夹模板创建目录",
-        "模板不含番号、标题或文件名时（例如只有 {actor}），多部影片共用文件夹：按视频名命名，仅生成 <文件名>.nfo，不下载剧照（防止覆盖）",
+        "模板不含番号、标题或文件名时（例如只有 {actor}），多部影片会共用同一个文件夹；此时附属文件自动跟随视频名、仅生成 <文件名>.nfo，并跳过剧照下载以避免覆盖",
       ],
       file: [
         "文件名模板只决定视频基础文件名，不会创建子目录；路径分隔符和非法文件名字符都会被清理",
@@ -157,13 +158,13 @@ export const settings: Messages["settings"] = {
       ],
       nfoTitle: [
         "{number} 是原始番号，不追加字幕、无码、流出等命名标识",
-        "与视频文件相关的占位符（{filename} {resolution} {cnword} 等）不可用：翻译或维护刷新只重写 NFO，读不到视频文件，标题会前后不一致",
+        "不支持依赖视频文件的占位符（如 {filename}、{resolution}、{cnword}）：翻译或维护刷新只重写 NFO、不读取视频文件，会导致标题前后不一致",
         "没有演员时 {actor} 为空；[...] 中的占位符全部为空时整段省略，[{actor}] 不会留下空括号",
         "在媒体服务器中改过的标题会原样保留，不再套用模板",
       ],
     },
   },
-  templatesMovedNotice: "文件夹与文件名模板按库设置，与输出目录和视频放置方式放在一起。",
+  templatesMovedNotice: "文件夹与文件名模板按库设置，与输出目录和视频入库方式放在一起。",
   notificationChannels: { telegram: "Telegram", bark: "Bark", ntfy: "ntfy" },
   actorAliases: {
     add: "添加别名组",
@@ -275,21 +276,22 @@ export const settings: Messages["settings"] = {
     noKeys: "还没有 API Key。",
     commandTitle: "下载完成时运行命令",
     commandHint:
-      "用于 MDCz 不轮询的下载器。在 qBittorrent 中粘贴到 选项 → 下载 →「Torrent 完成时运行外部程序」，%F 为完成的文件或文件夹。对应媒体库请选用硬链接，种子才能继续做种。",
+      "不想启用上方轮询，或使用其他下载器时，可在下载完成后运行此命令触发刮削。以 qBittorrent 为例：粘贴到「选项 → 下载 → Torrent 完成时运行外部程序」，%F 代表下载完成的文件或文件夹。如需继续做种，请将对应媒体库的入库方式设为「硬链接」。",
     clouddriveTitle: "CloudDrive2",
     clouddriveHint:
-      "在 CloudDrive2 的文件系统监控中，向此地址发送 POST，并带上请求头 Authorization: Bearer <API Key>。",
+      "在 CloudDrive2 的「文件系统监控」中配置 Webhook，向此地址发送 POST 请求，并添加请求头 Authorization: Bearer <API Key>。",
     clouddriveLastEvent: (time) =>
       time ? `最近一次收到 CloudDrive2 事件：${time}` : "MDCz 启动以来尚未收到 CloudDrive2 事件。",
     qbittorrent: "qBittorrent",
-    qbittorrentDescription: "每分钟轮询并刮削分类中新完成的种子（启动前已完成的项目不处理）。",
+    qbittorrentDescription: "每分钟自动检查一次，刮削指定分类中新下载完成的种子（启用前已完成的不会处理）。",
     qbittorrentOff: "填写地址和分类后开始轮询。",
     qbittorrentError: (error) => `qBittorrent 检查失败：${error}`,
     qbittorrentChecked: (time, library) =>
       library ? `${time} 已检查；完成的种子进入媒体库「${library}」。` : `${time} 已检查。`,
     qbittorrentNoLibrary: "保存路径未匹配到任何媒体库的来源目录，请添加媒体库或配置路径映射。",
     qbittorrentFailures: (count) => `${count} 个种子未能刮削，MDCz 每分钟重试：`,
-    addressHint: "以下地址取自当前浏览器。若下载器运行在其他容器中，请换成该容器能访问到的地址。",
+    addressHint:
+      "下方命令和地址默认使用当前浏览器访问的地址。若下载器运行在其他容器或设备上，请替换为对方能访问到的 MDCz 地址。",
     sendTest: "发送测试消息",
     sendingTest: "发送中...",
     testSent: "测试消息已发送到所有已启用的渠道",

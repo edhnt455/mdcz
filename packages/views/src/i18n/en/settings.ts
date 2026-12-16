@@ -23,6 +23,7 @@ export const settings = {
     noActor: "No actors",
   } as Record<NamingPreviewSampleId, string>,
   options: {
+    actorSource: { local: "Local", gfriends: "gfriends", official: "Official", avbase: "avbase", avjoho: "avjoho" },
     translateEngine: {
       openai: "LLM translation",
       google: "Google Translate (free)",
@@ -290,7 +291,7 @@ export const settings = {
     noKeys: "No API keys yet.",
     commandTitle: "Command on download finished",
     commandHint:
-      'For downloaders MDCz does not poll. In qBittorrent, paste into Options → Downloads → "Run external program on torrent finished"; %F is the finished file or folder. Feed a library set to hardlink so the torrent keeps seeding.',
+      'Run this command when a download finishes to trigger scraping if polling is off or you use another downloader. In qBittorrent, paste into Options → Downloads → "Run external program on torrent finished" (%F is the finished file or folder). Set the library placement to Hardlink so torrents keep seeding.',
     clouddriveTitle: "CloudDrive2",
     clouddriveHint:
       "In CloudDrive2's file system watcher, POST to this URL with the header Authorization: Bearer <API key>.",
@@ -308,7 +309,7 @@ export const settings = {
     qbittorrentFailures: (count: number) =>
       `${count} ${count === 1 ? "torrent was" : "torrents were"} not scraped; MDCz retries every minute:`,
     addressHint:
-      "These use the address this browser sees. If the downloader runs in another container, replace it with an address that container can reach.",
+      "The commands and URLs below use the address this browser sees. If your downloader runs in another container or host, replace it with an MDCz address your downloader can reach.",
     sendTest: "Send test message",
     sendingTest: "Sending…",
     testSent: "Test message sent to every enabled channel",

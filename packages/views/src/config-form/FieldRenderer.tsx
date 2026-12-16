@@ -34,7 +34,7 @@ import {
 } from "./BufferedFieldControls";
 import { ChipArrayField, type ChipArrayOption } from "./ChipArrayField";
 import { DurationField } from "./DurationField";
-import { OrderedSiteField } from "./OrderedSiteField";
+import { type OrderedFieldOption, OrderedSiteFieldEditor } from "./OrderedSiteField";
 import { PathArrayField } from "./PathArrayField";
 import { ServerPathField } from "./ServerPathField";
 
@@ -589,18 +589,17 @@ export function ChipArrayFieldWrapper({
   );
 }
 
-export function OrderedSiteFieldWrapper({
-  name,
-  description,
-  options,
-}: {
-  name: FieldKey;
-  description?: string;
-  options: string[];
-}) {
+export function OrderedListField({ name, options }: { name: FieldKey; options: readonly OrderedFieldOption[] }) {
   return (
-    <BaseField name={name} description={description} layout="vertical" commitMode="immediate">
-      {(field) => <OrderedSiteField field={field} options={options} />}
+    <BaseField name={name} layout="vertical">
+      {(field) => (
+        <OrderedSiteFieldEditor
+          value={Array.isArray(field.value) ? field.value : []}
+          options={options}
+          onChange={field.onChange}
+          compact
+        />
+      )}
     </BaseField>
   );
 }

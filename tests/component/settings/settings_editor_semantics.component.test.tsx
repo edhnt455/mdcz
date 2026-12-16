@@ -296,7 +296,7 @@ test("settings categories preserve fields and search across sections", async () 
   expect(renderedFields).toEqual(new Set(expectedFields));
 });
 
-test("ordered site field exposes grouped priority semantics", async () => {
+test("ordered fields support grouped site controls and save actor source priority", async () => {
   const screen = await render(
     <FormHarness>
       <OrderedSiteFieldEditor
@@ -333,6 +333,24 @@ test("ordered site field exposes grouped priority semantics", async () => {
   await expect.element(screen.getByText("已启用 1/2")).toBeVisible();
   await expect.element(screen.getByRole("checkbox")).toHaveAttribute("aria-checked", "mixed");
   expect(screen.container.querySelector('[data-state="indeterminate"] .lucide-minus')).not.toBeNull();
+  await screen.unmount();
+
+  const settings = await render(<SettingsSurfaceHarness initialSection="mediaServer" />);
+  const local = settings.getByRole("checkbox", { name: "本地", exact: true });
+  await expect.element(local).toBeChecked();
+  await expect.element(settings.getByText("4", { exact: true })).toBeVisible();
+
+  await settings.getByRole("button", { name: "上移 avjoho", exact: true }).click();
+  await expect
+    .poll(() => baseSettingsServices.saveConfig.mock.calls)
+    .toContainEqual([{ personSync: { personOverviewSources: ["avjoho", "official", "avbase"] } }]);
+  await expect.element(settings.getByRole("button", { name: "上移 avjoho", exact: true })).toBeDisabled();
+
+  await local.click();
+  await expect.element(local).not.toBeChecked();
+  await expect
+    .poll(() => baseSettingsServices.saveConfig.mock.calls)
+    .toContainEqual([{ personSync: { personImageSources: ["gfriends", "official", "avbase"] } }]);
 });
 
 test("profile capsule marks loading busy state", async () => {

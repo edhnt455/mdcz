@@ -64,13 +64,14 @@ export const libraries = {
     cloudPath: "CloudDrive2 path",
     cloudPathHint: "This library's root as CloudDrive2 names it, for example /115/Downloads.",
     scanIntervalMinutes: "Full rescan interval (minutes)",
-    scanIntervalHint: "Catches what change events miss, such as network mounts that send none.",
+    scanIntervalHint:
+      "Runs a periodic scan to catch new files when filesystem events are missed, such as on some network mounts.",
   },
   placements: {
     move: {
       label: "Move",
       description:
-        "Move videos into the output directory, renamed by the templates. Videos in the polled qBittorrent category are hardlinked instead, so they keep seeding.",
+        "Move videos into the output directory and rename by template. Videos from the polled qBittorrent category are automatically hardlinked instead so they keep seeding.",
     },
     hardlink: {
       label: "Hardlink",
@@ -85,7 +86,7 @@ export const libraries = {
     strm: {
       label: "STRM stub (.strm)",
       description:
-        "Keep videos where they are (local or cloud); write a .strm stub file pointing to each video beside the metadata in the output directory. The media server must access videos at the same path as MDCz.",
+        "Keep videos in place (local or cloud) and create a .strm file pointing to each video next to the metadata in the output directory. Your media server must access videos at the same path as MDCz.",
     },
     metadataOnly: {
       label: "Metadata only",

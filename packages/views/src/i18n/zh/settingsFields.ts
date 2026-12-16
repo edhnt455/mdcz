@@ -42,7 +42,7 @@ export const settingsFields: Messages["settingsFields"] = {
     "paths.configDirectory": { label: "配置文件目录", aliases: ["配置目录"] },
     "scrape.sites": {
       label: "站点顺序",
-      description: "勾选决定是否参与刮削，上下移动调整优先级。未勾选的站保留位置，刮削时跳过。",
+      description: "勾选要使用的刮削站点，上下移动调整优先级。未勾选的站点保留位置，刮削时跳过。",
       aliases: ["网站优先级", "站点优先级", "排序"],
     },
     "scrape.siteOrder": { label: "站点位置" },
@@ -61,12 +61,12 @@ export const settingsFields: Messages["settingsFields"] = {
     },
     "scrape.filenameIgnoreTokens": {
       label: "番号识别忽略词",
-      description: "番号识别前忽略这些文字；仅影响识别，不修改文件名。支持 Enter、逗号或空格分割添加。",
+      description: "识别番号前自动忽略这些文字（不会修改原文件名）。输入后按回车、逗号或空格添加。",
     },
     "scrape.filenameBlacklistTokens": {
       label: "自动扫描黑名单词",
       description:
-        "自动扫描时排除名称包含这些文字的文件和文件夹（含其下所有内容）；匹配时不区分大小写。支持 Enter、逗号或空格分割添加。",
+        "自动扫描时跳过名称包含这些词的文件和文件夹（含其下所有内容），匹配时不区分大小写。输入后按回车、逗号或空格添加。",
     },
     "scrape.minVideoSizeMb": {
       label: "最小视频大小 (MB)",
@@ -241,7 +241,8 @@ export const settingsFields: Messages["settingsFields"] = {
     "download.downloadPoster": { label: "下载海报" },
     "download.tagBadges": {
       label: "启用图片水印",
-      description: "按影片标签为选中的图片添加角标。标签或角标样式变化后，可用「重新合并」重绘由 MDCz 管理的海报。",
+      description:
+        "根据影片标签为所选类型的图片添加角标。修改标签或角标设置后，可运行「重新合并」重绘由 MDCz 管理的海报。",
       aliases: ["角标", "标签角标"],
     },
     "download.tagBadgeTypes": {
@@ -256,7 +257,7 @@ export const settingsFields: Messages["settingsFields"] = {
     },
     "download.tagBadgeImageOverrides": {
       label: "覆盖角标图片",
-      description: "优先使用自定义目录中匹配的图片；缺少某类图片时使用所选内建样式。",
+      description: "优先使用自定义目录中匹配的图片。没有匹配图片的角标仍使用所选内置样式。",
       aliases: ["覆盖角标", "角标图片", "水印"],
     },
     "download.downloadFanart": { label: "下载背景图" },
@@ -427,7 +428,7 @@ export const settingsFields: Messages["settingsFields"] = {
     },
     "jellyfin.lockOverviewAfterSync": {
       label: "同步后锁定人物简介",
-      description: "写入简介后把 Overview 加入 LockedFields，降低被 Jellyfin 元数据刷新覆盖的概率。",
+      description: "同步后在 Jellyfin 中锁定人物简介字段，以免刷新元数据时覆盖简介。",
     },
     "emby.url": { label: "Emby 服务器地址" },
     "emby.apiKey": { label: "Emby API 密钥" },
@@ -454,7 +455,8 @@ export const settingsFields: Messages["settingsFields"] = {
     },
     "automation.pathMappings": {
       label: "下载器路径映射",
-      description: "下载器运行在其他容器或主机时，把它报告的路径换成 MDCz 能访问的路径；按最长前缀匹配。",
+      description:
+        "下载器与 MDCz 不在同一容器或主机时，将下载器里的路径转换为 MDCz 可访问的路径（多条规则时优先匹配更长的路径前缀）。",
       aliases: ["远程路径", "Docker"],
     },
     "automation.qbittorrent.url": {
@@ -468,7 +470,7 @@ export const settingsFields: Messages["settingsFields"] = {
     },
     "automation.qbittorrent.username": {
       label: "qBittorrent 用户名",
-      description: "用于旧版本。若 qBittorrent 对 MDCz 所在地址免认证，可留空。",
+      description: "适用于 qBittorrent 5.2 以下版本。若已对 MDCz 所在 IP 设置跳过验证，可留空。",
     },
     "automation.qbittorrent.password": { label: "qBittorrent 密码" },
     "automation.qbittorrent.category": {
@@ -476,8 +478,14 @@ export const settingsFields: Messages["settingsFields"] = {
       description:
         "MDCz 仅处理该分类中下载完成的种子。分类的保存路径必须位于某个媒体库的来源目录内；若同时使用了 MoviePilot 等工具，请避免监控同一分类或路径以防止文件冲突。",
     },
-    "notifications.webhookUrl": { label: "Webhook 地址", description: "以 JSON 接收每个任务的开始与结束。" },
-    "notifications.webhookSecret": { label: "Webhook 密钥", description: "通过 x-mdcz-webhook-secret 请求头发送。" },
+    "notifications.webhookUrl": {
+      label: "Webhook 地址",
+      description: "任务开始和结束时，向此地址发送 JSON 格式的回调通知。",
+    },
+    "notifications.webhookSecret": {
+      label: "Webhook 密钥",
+      description: "用于校验请求来源，将随请求通过 x-mdcz-webhook-secret 请求头发送。",
+    },
     "notifications.channels": {
       label: "通知渠道",
       description: "刮削完成时发送通知消息；开启每日摘要后也通过这些渠道发送。",
@@ -494,9 +502,11 @@ export const settingsFields: Messages["settingsFields"] = {
     "notifications.digestHour": { label: "摘要发送时间（0-23 时）", description: "服务端本地时间。" },
   },
   llmReasoningDescription: {
-    google: "默认省略推理字段。Gemini 2.5 Pro 和 Gemini 3 系列不能关闭推理；其他模型由服务端校验。",
-    deepseek: "默认省略开关和强度；开启可使用服务端默认强度，或选择 low / high / max。思考模式下 temperature 不生效。",
-    default: "默认省略推理字段；关闭与指定强度是否可用由模型和服务端校验。",
+    google:
+      "选「服务端默认」时由模型自行决定。Gemini 2.5 Pro 与 Gemini 3 系列不支持关闭推理，其余模型是否支持取决于服务端。",
+    deepseek:
+      "选「服务端默认」时由模型自行决定。开启推理后可用默认强度或指定 low、high、max。开启思考模式时，温度设置不会生效。",
+    default: "选「服务端默认」时由模型自行决定。支持的挡位和关闭选项取决于所用模型和服务端。",
   },
   search: {
     filterByGroup: (group: string) => `按分组筛选: ${group}`,

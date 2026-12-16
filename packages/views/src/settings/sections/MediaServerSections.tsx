@@ -1,6 +1,6 @@
 import { ACTOR_IMAGE_SOURCE_OPTIONS, ACTOR_OVERVIEW_SOURCE_OPTIONS } from "@mdcz/shared/actorSource";
 import { Button } from "@mdcz/ui";
-import { BoolField, ChipArrayFieldWrapper, SecretField, TextField, UrlField } from "../../config-form/FieldRenderer";
+import { BoolField, OrderedListField, SecretField, TextField, UrlField } from "../../config-form/FieldRenderer";
 import { useT } from "../../i18n";
 import { useSettingsSearch } from "../SettingsSearchContext";
 import { useSettingsServices } from "../SettingsServices";
@@ -43,8 +43,17 @@ export function MediaServerSection() {
         description={t.settings.subsections.sharedPersonSourcesHint}
         className="mb-6 last:mb-0"
       >
-        <ChipArrayFieldWrapper name="personSync.personOverviewSources" options={[...ACTOR_OVERVIEW_SOURCE_OPTIONS]} />
-        <ChipArrayFieldWrapper name="personSync.personImageSources" options={[...ACTOR_IMAGE_SOURCE_OPTIONS]} />
+        <OrderedListField
+          name="personSync.personOverviewSources"
+          options={ACTOR_OVERVIEW_SOURCE_OPTIONS.map((value) => ({
+            value,
+            label: t.settings.options.actorSource[value],
+          }))}
+        />
+        <OrderedListField
+          name="personSync.personImageSources"
+          options={ACTOR_IMAGE_SOURCE_OPTIONS.map((value) => ({ value, label: t.settings.options.actorSource[value] }))}
+        />
       </Subsection>
     </>
   );

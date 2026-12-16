@@ -1,7 +1,6 @@
 import { Button, Checkbox, cn, FormControl } from "@mdcz/ui";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ControllerRenderProps, FieldValues } from "react-hook-form";
 import { useT } from "../i18n";
 import { normalizeEnabledSites } from "../settings/orderedSite";
 
@@ -12,6 +11,8 @@ export interface OrderedSiteFieldChip {
   monospace?: boolean;
   variant?: "outline" | "soft";
 }
+
+export type OrderedFieldOption = string | { value: string; label: string };
 
 export interface OrderedSiteFieldRow<RowId extends string = string> {
   id: RowId;
@@ -25,8 +26,9 @@ export interface OrderedSiteFieldRow<RowId extends string = string> {
 
 interface OrderedSiteFieldProps<RowId extends string = string> {
   value: string[];
-  options: string[];
+  options: readonly OrderedFieldOption[];
   onChange: (sites: string[]) => void;
+  compact?: boolean;
   rows?: OrderedSiteFieldRow<RowId>[];
   selectedCount?: number;
   totalCount?: number;
@@ -34,11 +36,6 @@ interface OrderedSiteFieldProps<RowId extends string = string> {
   onMoveRow?: (rowId: RowId, direction: -1 | 1) => void;
   onSelectAll?: () => void;
   onClearAll?: () => void;
-}
-
-interface OrderedSiteFieldWrapperProps {
-  field: ControllerRenderProps<FieldValues, string>;
-  options: string[];
 }
 
 const getChipClassName = (chip: OrderedSiteFieldChip): string =>
@@ -52,6 +49,7 @@ export function OrderedSiteFieldEditor<RowId extends string = string>({
   value,
   options,
   onChange,
+  compact = false,
   rows,
   selectedCount,
   totalCount,
@@ -61,16 +59,20 @@ export function OrderedSiteFieldEditor<RowId extends string = string>({
   onClearAll,
 }: OrderedSiteFieldProps<RowId>) {
   const t = useT();
+  const optionLabels = new Map(
+    options.map((option) => (typeof option === "string" ? [option, undefined] : [option.value, option.label])),
+  );
+  const optionValues = [...optionLabels.keys()];
   const enabledSites = normalizeEnabledSites(value);
-  const disabledSites = options.filter((site) => !enabledSites.includes(site));
+  const disabledSites = optionValues.filter((site) => !enabledSites.includes(site));
   const visibleSites = [...enabledSites, ...disabledSites];
   const usesCustomRows = Array.isArray(rows);
   const resolvedRows = (rows ??
     visibleSites.map((site) => ({
       id: site,
-      label: site,
+      label: optionLabels.get(site) ?? site,
       checkboxState: enabledSites.includes(site),
-      labelMonospace: true,
+      labelMonospace: !optionLabels.get(site),
     }))) as OrderedSiteFieldRow<RowId>[];
 
   const setEnabledSites = (sites: string[]) => {
@@ -122,7 +124,7 @@ export function OrderedSiteFieldEditor<RowId extends string = string>({
       return;
     }
 
-    setEnabledSites(options);
+    setEnabledSites(optionValues);
   };
 
   const handleClearAll = () => {
@@ -143,18 +145,20 @@ export function OrderedSiteFieldEditor<RowId extends string = string>({
 
   return (
     <FormControl>
-      <div className="divide-y overflow-hidden rounded-[var(--radius-quiet-lg)] border border-border/60 bg-surface">
-        <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-          <span className="mr-auto">
-            {t.configForm.orderedSite.enabledCount(resolvedSelectedCount, resolvedTotalCount)}
-          </span>
-          <Button type="button" variant="ghost" size="xs" onClick={handleSelectAll} disabled={!canSelectAll}>
-            {t.configForm.selectAll}
-          </Button>
-          <Button type="button" variant="ghost" size="xs" onClick={handleClearAll} disabled={!canClearAll}>
-            {t.configForm.selectNone}
-          </Button>
-        </div>
+      <div className="w-full divide-y overflow-hidden rounded-[var(--radius-quiet-lg)] border border-border/60 bg-surface">
+        {!compact && (
+          <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+            <span className="mr-auto">
+              {t.configForm.orderedSite.enabledCount(resolvedSelectedCount, resolvedTotalCount)}
+            </span>
+            <Button type="button" variant="ghost" size="xs" onClick={handleSelectAll} disabled={!canSelectAll}>
+              {t.configForm.selectAll}
+            </Button>
+            <Button type="button" variant="ghost" size="xs" onClick={handleClearAll} disabled={!canClearAll}>
+              {t.configForm.selectNone}
+            </Button>
+          </div>
+        )}
 
         {resolvedRows.map((row) => {
           const enabled = row.checkboxState !== false;
@@ -171,18 +175,25 @@ export function OrderedSiteFieldEditor<RowId extends string = string>({
             <div
               key={row.id}
               className={cn(
-                "grid grid-cols-[auto_1fr_auto] gap-3 px-3 text-sm",
-                hasDetails ? "items-start py-3" : "items-center py-2.5",
+                "grid grid-cols-[auto_1fr_auto] px-3",
+                compact ? "items-center gap-2 py-1.5 text-xs" : "gap-3 text-sm",
+                !compact && (hasDetails ? "items-start py-3" : "items-center py-2.5"),
                 !enabled && "text-muted-foreground",
               )}
             >
               <Checkbox
                 checked={row.checkboxState}
                 disabled={!canToggleRows}
+                aria-label={row.label}
                 onCheckedChange={(checked) => handleToggleRow(row.id, checked === true)}
               />
               <div className={cn("min-w-0", hasDetails && "space-y-1")}>
                 <div className="flex flex-wrap items-center gap-2">
+                  {compact && (
+                    <span className="inline-block w-4 shrink-0 text-center text-muted-foreground tabular-nums">
+                      {enabled ? enabledIndex + 1 : "–"}
+                    </span>
+                  )}
                   <span className={cn(labelClassName, !enabled && "text-muted-foreground")}>{row.label}</span>
                   {row.chips?.map((chip) => (
                     <span key={`${row.id}-${chip.label}`} className={getChipClassName(chip)}>
@@ -222,15 +233,5 @@ export function OrderedSiteFieldEditor<RowId extends string = string>({
         })}
       </div>
     </FormControl>
-  );
-}
-
-export function OrderedSiteField({ field, options }: OrderedSiteFieldWrapperProps) {
-  return (
-    <OrderedSiteFieldEditor
-      value={Array.isArray(field.value) ? (field.value as string[]) : []}
-      options={options}
-      onChange={field.onChange}
-    />
   );
 }
