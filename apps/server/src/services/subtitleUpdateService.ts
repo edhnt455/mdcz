@@ -2,24 +2,24 @@ import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { filesystemPathKey, resolveRootFile, resolveRootRelativePath } from "@mdcz/media-store";
+import type { PersistentCooldownStore } from "@mdcz/runtime/cooldown";
 import { parseNfoSnapshot } from "@mdcz/runtime/maintenance";
 import { notifyMediaServersOfPublish } from "@mdcz/runtime/mediaserver";
 import type { NetworkClient } from "@mdcz/runtime/network";
 import { mediaTaskConflict, movieTaskKey, tryAcquireMediaTask } from "@mdcz/runtime/publication/mediaTasks";
 import { outputDirectoryKeys } from "@mdcz/runtime/publication/outputMutex";
+import { createStagingDirectory, removeStagingDirectory } from "@mdcz/runtime/publication/publicationJournal";
 import { WriteOutput } from "@mdcz/runtime/publication/WriteOutput";
 import {
-  badgeBasePath,
-  encodeBadgeArtwork,
+  applyPosterTagBadgesIfNeeded,
+  DownloadManager,
+  decidePosterRebuild,
   findSubtitleSidecars,
-  ImageWatermarkService,
   NfoGenerator,
-  readManagedArtworkBase,
-  resolveArtworkBadges,
   resolveFileInfoWithSubtitles,
-  resolvePosterBadgeDefinitions,
+  resolvePosterBadgeStamp,
+  resolveWatermarkDirectory,
 } from "@mdcz/runtime/scrape";
-import { resolveThumbToPosterCropRegion } from "@mdcz/shared/posterCrop";
 import type {
   FailedSubtitleJob,
   SubtitleJob,
@@ -29,11 +29,9 @@ import type {
   SubtitleJobListInput,
   SubtitleJobStage,
 } from "@mdcz/shared/subtitleJobs";
-import type { BadgeArtworkRecords } from "@mdcz/shared/types";
+import type { PosterRecord } from "@mdcz/shared/types";
 import { z } from "@mdcz/shared/zod";
-import sharp from "sharp";
 import type { TaskEventBus } from "../taskEvents";
-import { resolveServerBundledMappingDirectory } from "../translationMappingStore";
 import { applyPathMappings } from "./automationService";
 import type { ServerConfigService } from "./configService";
 import type { MediaRootService } from "./mediaRootService";
@@ -108,6 +106,7 @@ export class SubtitleUpdateService {
       persistence: ServerPersistenceService;
       roots: MediaRootService;
       network: NetworkClient;
+      imageHostCooldownStore: PersistentCooldownStore;
       events: TaskEventBus;
       logger: ReturnType<RuntimeLogService["getLogger"]>;
     },
@@ -483,15 +482,8 @@ export class SubtitleUpdateService {
     ];
     if (!nfos.length) throw new Error("影片没有已发布的 NFO");
     const targets = entry.assets
-      .filter(
-        (asset) =>
-          asset.published &&
-          asset.rootId &&
-          asset.relativePath &&
-          config.download.tagBadgeTargets.includes(asset.kind as "poster" | "thumb" | "fanart"),
-      )
+      .filter((asset) => asset.published && asset.rootId && asset.relativePath && asset.kind === "poster")
       .map((asset) => ({
-        kind: asset.kind as "poster" | "thumb" | "fanart",
         path: absolute(asset.rootId, asset.relativePath),
       }))
       .filter((target, index, all) => all.findIndex((candidate) => candidate.path === target.path) === index);
@@ -577,11 +569,10 @@ export class SubtitleUpdateService {
         ),
       );
       const paths = [...nfos, ...targets.map((target) => target.path)];
-      if (config.download.tagBadgeImageOverrides) {
-        const directory =
-          config.download.tagBadgeDirectory || path.join(this.deps.config.runtimePaths.dataDir, "watermark");
+      if (config.download.tagBadgeLook === "image") {
+        const directory = resolveWatermarkDirectory(this.deps.config.runtimePaths.dataDir);
         const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
-          if (error.code === "ENOENT" && !config.download.tagBadgeDirectory) return [];
+          if (error.code === "ENOENT") return [];
           throw error;
         });
         paths.push(
@@ -627,133 +618,79 @@ export class SubtitleUpdateService {
       };
     }
     const nfo = parseNfoSnapshot(xmls[0].xml);
-    const streams = nfo.localState?.fileinfo?.streamdetails as
-      | { video?: { width?: string | number; height?: string | number } }
-      | undefined;
-    const videoMeta = {
-      width: Number(streams?.video?.width) || undefined,
-      height: Number(streams?.video?.height) || undefined,
-    };
     const generator = new NfoGenerator();
     const artifacts: Array<{ targetPath: string; data: string | Buffer }> = [];
-    const badgeRecords: BadgeArtworkRecords = {};
-    const newBases: Array<{ kind: string; uri: string; rootId: string; relativePath: string; published: true }> = [];
-    if (!config.download.tagBadges || !config.download.tagBadgeTypes.includes("subtitle")) {
-      warnings.push("中文字幕角标未启用");
-    } else if (!targets.length) {
-      warnings.push("没有已登记的角标目标图片");
-    } else {
-      const watermark = new ImageWatermarkService({
-        dataDir: this.deps.config.runtimePaths.dataDir,
-        builtinDirectory: path.join(path.dirname(resolveServerBundledMappingDirectory()), "watermark"),
+    let posterRecord: PosterRecord | undefined;
+    const enabled =
+      config.download.tagBadges &&
+      config.download.downloadPoster &&
+      config.download.tagBadgeItems.some((item) => item.condition === "subtitle" || item.condition === "tag");
+    if (!enabled) warnings.push("中文字幕角标未启用");
+    else if (!targets.length) warnings.push("没有已登记的海报");
+    else {
+      const manager = new DownloadManager(this.deps.network, {
+        imageHostCooldownStore: this.deps.imageHostCooldownStore,
+        logger: this.deps.logger,
       });
-      const badges = resolvePosterBadgeDefinitions(
-        nfo.crawlerData,
-        info.fileInfo,
-        nfo.localState,
-        config.download.tagBadgeTypes,
-        videoMeta,
-      );
-      let updated = 0;
-      let unchanged = 0;
-      const sources = new Map<string, Promise<Uint8Array>>();
-      for (const [index, target] of targets.entries()) {
-        const kind = target.kind;
-        const record = kind === "fanart" ? undefined : nfo.localState?.badgeRecords?.[kind];
-        if (kind !== "fanart" && record) {
-          const plan = resolveArtworkBadges(
-            kind,
-            nfo.crawlerData,
-            info.fileInfo,
-            nfo.localState,
-            config.download,
-            videoMeta,
-          );
-          if (plan.stamp === record.stamp && !config.download.tagBadgeImageOverrides) {
-            unchanged++;
-            continue;
-          }
-          const base = await readManagedArtworkBase(target.path, record);
-          if (!base) {
-            warnings.push(`${kind} 角标跳过：无法核验当前图片或无角标底图`);
-            continue;
-          }
-          progress("rendering", `从已登记底图重绘 ${kind} 角标`);
-          const rendered = await encodeBadgeArtwork(base, plan, config.download, watermark, (warning) =>
-            warnings.push(warning),
-          );
-          if (rendered.record.sha256 === record.sha256 && rendered.record.stamp === record.stamp) {
-            unchanged++;
-            continue;
-          }
-          if (rendered.data !== base && record.baseSha256 === record.sha256) {
-            const targetPath = badgeBasePath(target.path);
-            const ref = resolveRootFile(roots, targetPath);
-            newBases.push({
-              kind: `${kind}-base`,
-              uri: ref.relativePath,
-              rootId: ref.root.id,
-              relativePath: ref.relativePath,
-              published: true,
-            });
-            artifacts.push({ targetPath, data: base });
-          }
-          badgeRecords[kind] = rendered.record;
-          artifacts.push({ targetPath: target.path, data: rendered.data });
-          updated++;
-          continue;
-        }
-        progress("downloading", `下载 ${target.kind} 原图（${index + 1}/${targets.length}）`);
-        let base: Buffer;
-        try {
-          const data = nfo.crawlerData;
-          const url =
-            target.kind === "poster"
-              ? data.poster_source_url
-              : target.kind === "thumb"
-                ? data.thumb_source_url
-                : (data.fanart_source_url ?? data.thumb_source_url);
-          if (!url || !/^https?:\/\//iu.test(url)) throw new Error("缺少可用的原图来源");
-          let source = sources.get(url);
-          if (!source) {
-            source = this.deps.network.getContent(url);
-            sources.set(url, source);
-          }
-          const bytes = Buffer.from(await source);
-          progress("rendering", `自动裁剪 ${target.kind} 并准备角标`);
-          let image = sharp(bytes, { animated: false }).rotate();
-          if (target.kind === "poster" && url === data.thumb_source_url) {
-            const meta = await image.metadata();
-            if (!meta.width || !meta.height) throw new Error("无法读取原图尺寸");
-            const crop = resolveThumbToPosterCropRegion(meta.width, meta.height);
-            if (crop) image = image.extract(crop);
-          }
-          const ext = path.extname(target.path).toLowerCase();
-          if (![".jpg", ".jpeg", ".png", ".webp"].includes(ext)) throw new Error(`不支持的图片格式：${ext}`);
-          base = await (ext === ".png" ? image.png() : ext === ".webp" ? image.webp() : image.jpeg()).toBuffer();
-        } catch (error) {
-          warnings.push(`${target.kind} 角标跳过：${error instanceof Error ? error.message : String(error)}`);
-          continue;
-        }
-        progress("rendering", `裁剪并生成 ${target.kind} 角标`);
-        const rendered = await watermark.renderImage(base, badges, config.download, (warning) =>
-          warnings.push(warning),
+      const data = nfo.crawlerData;
+      const thumb = entry.assets.find((a) => a.kind === "thumb" && a.published && a.rootId && a.relativePath);
+      const cover = thumb && absolute(thumb.rootId, thumb.relativePath);
+      const { stamp } = resolvePosterBadgeStamp(data, info.fileInfo, nfo.localState, config.download);
+      const record = nfo.localState?.posterRecord;
+      const updated: typeof artifacts = [];
+      for (const target of targets) {
+        const thumbPath = cover === target.path ? undefined : cover;
+        const decision = await decidePosterRebuild(target.path, record, stamp, () =>
+          manager.plainPosterSize({ data, thumbPath }),
         );
-        const current = await readFile(target.path).catch((error: NodeJS.ErrnoException) => {
-          if (error.code !== "ENOENT") throw error;
-          return null;
-        });
-        if (current?.equals(rendered)) unchanged++;
-        else {
-          artifacts.push({ targetPath: target.path, data: rendered });
-          updated++;
+        if (!decision) {
+          badgeStatus = "unchanged";
+          continue;
+        }
+        if (decision === "kept") {
+          warnings.push("海报已被替换或无法核验，已保留原图");
+          continue;
+        }
+        progress("downloading", "重建海报");
+        const staging = await createStagingDirectory(path.dirname(target.path));
+        try {
+          const poster = await manager.downloadPlainPoster({
+            data,
+            thumbPath,
+            cut: record?.cut,
+            targetPath: path.join(staging, path.basename(target.path)),
+          });
+          if (!poster) {
+            warnings.push("未找到可重建海报的来源，已保留原图");
+            continue;
+          }
+          progress("rendering", "生成海报角标");
+          const rendered = await applyPosterTagBadgesIfNeeded({
+            assets: { poster, sceneImages: [], downloaded: [poster] },
+            config,
+            crawlerData: data,
+            fileInfo: info.fileInfo,
+            localState: nfo.localState,
+            dataDir: this.deps.config.runtimePaths.dataDir,
+            logger: { warn: (message) => warnings.push(message) },
+          });
+          if (rendered.posterRecord?.stamp !== stamp) continue;
+          posterRecord = { ...rendered.posterRecord, cut: record?.cut };
+          updated.push({ targetPath: target.path, data: await readFile(poster) });
+        } catch (error) {
+          warnings.push(`海报重建失败：${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          await removeStagingDirectory(staging);
         }
       }
-      badgeStatus = updated + unchanged === targets.length ? (updated ? "updated" : "unchanged") : "skipped";
+      if (updated.length === targets.length) {
+        artifacts.push(...updated);
+        badgeStatus = "updated";
+      } else posterRecord = undefined;
     }
     const nfoArtifacts = xmls.flatMap(({ path: targetPath, xml }) => {
       const tagged = generator.mergeSubtitleTag(xml, chinese ? "中文字幕" : "字幕");
-      const data = Object.keys(badgeRecords).length ? generator.mergeBadgeRecords(tagged, badgeRecords) : tagged;
+      const data = posterRecord ? generator.mergePosterRecordXml(tagged, posterRecord) : tagged;
       return data === xml ? [] : [{ targetPath, data }];
     });
     metadataUpdated = nfoArtifacts.length > 0;
@@ -794,31 +731,13 @@ export class SubtitleUpdateService {
           repositories.library.writeEntry(
             {
               id: entry.id,
-              ...(newBases.length
-                ? {
-                    assets: [
-                      ...entry.assets.filter(
-                        (asset) =>
-                          asset.fileId === null &&
-                          !newBases.some(
-                            (base) =>
-                              base.kind === asset.kind &&
-                              base.rootId === asset.rootId &&
-                              base.relativePath === asset.relativePath,
-                          ),
-                      ),
-                      ...newBases,
-                    ],
-                  }
-                : {}),
             },
             members,
           ),
       });
       this.deps.events.invalidate("library");
     }
-    const complete =
-      badgeStatus !== "skipped" || !config.download.tagBadges || !config.download.tagBadgeTypes.includes("subtitle");
+    const complete = badgeStatus !== "skipped" || !enabled;
     database.sqlite
       .prepare(
         "INSERT INTO subtitle_update_state (movie_id, fingerprint, subtitle_fingerprint, notify_pending) VALUES (?, ?, ?, ?) ON CONFLICT(movie_id) DO UPDATE SET fingerprint = excluded.fingerprint, subtitle_fingerprint = excluded.subtitle_fingerprint, notify_pending = excluded.notify_pending",

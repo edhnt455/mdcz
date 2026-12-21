@@ -33,7 +33,6 @@ import type {
   PendingRetryInput,
   PendingRetryResponse,
 } from "./pending";
-import type { WatermarkPreviewInput, WatermarkPreviewResult } from "./posterBadges";
 import type {
   ActivityListInput,
   ActivityListResponse,
@@ -41,6 +40,8 @@ import type {
   ApiKeyCreateResponse,
   ApiKeyListResponse,
   AppEnsureWatermarkDirectoryResponse,
+  AppPreviewPosterBadgesInput,
+  AppPreviewPosterBadgesResponse,
   AuthLoginInput,
   AuthSessionDto,
   ConfigImportInput,
@@ -159,7 +160,7 @@ export interface ServerApiContract {
   };
   app: {
     ensureWatermarkDirectory(): Promise<AppEnsureWatermarkDirectoryResponse>;
-    previewWatermark(input: WatermarkPreviewInput): Promise<WatermarkPreviewResult>;
+    previewPosterBadges(input: AppPreviewPosterBadgesInput): Promise<AppPreviewPosterBadgesResponse>;
   };
   browser: {
     list(input: RootBrowserInput): Promise<RootBrowserResponse>;

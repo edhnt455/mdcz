@@ -1,5 +1,5 @@
 import { defaultConfiguration } from "@mdcz/shared/config";
-import type { WatermarkPreviewInput } from "@mdcz/shared/posterBadges";
+import type { AppPreviewPosterBadgesInput } from "@mdcz/shared/serverDtos";
 import { FIELD_REGISTRY } from "@mdcz/shared/settingsRegistry";
 import { OrderedSiteFieldEditor, ServerPathField } from "@mdcz/views/config-form";
 import {
@@ -101,7 +101,7 @@ const baseSettingsServices = {
   testMediaServer: vi.fn(async () => ({ success: true, steps: [] })),
   checkCookies: vi.fn(async () => ({ results: [] })),
   decrementInFlightSaves: vi.fn(),
-  previewWatermark: vi.fn(async () => ({ dataUrl: "data:image/png;base64,", warnings: [] })),
+  previewPosterBadges: vi.fn(async () => "data:image/png;base64,"),
   ensureWatermarkDirectory: vi.fn(async () => ({ path: "" })),
   getInFlightSaves: vi.fn(() => 0),
   incrementInFlightSaves: vi.fn(),
@@ -168,7 +168,7 @@ function SettingsSurfaceHarness({
         downloadPoster: true,
         generateNfo: true,
         tagBadges: true,
-        tagBadgeImageOverrides: true,
+        tagBadgeLook: "image" as const,
       },
       titleRepair: {
         ...defaultConfiguration.titleRepair,
@@ -741,7 +741,7 @@ test("NFO settings render the configured enum list only while NFO generation is 
     .toBeVisible();
 });
 
-test("watermark controls support thumbnail-only downloads and follow the watermark switch", async () => {
+test("poster badge settings follow the badge switch", async () => {
   for (const [downloadPoster, tagBadges] of [
     [false, true],
     [true, false],
@@ -750,14 +750,14 @@ test("watermark controls support thumbnail-only downloads and follow the waterma
     const screen = await render(
       <FormHarness
         values={{
-          download: { ...defaultConfiguration.download, downloadPoster, tagBadges, tagBadgeImageOverrides: true },
+          download: { ...defaultConfiguration.download, downloadPoster, tagBadges, tagBadgeLook: "image" as const },
         }}
       >
         <AssetDownloadsSection />
       </FormHarness>,
     );
-    await expect.element(screen.getByText("启用图片水印", { exact: true })).toBeVisible();
-    for (const label of ["角标类型", "角标位置", "覆盖角标图片", "自定义水印目录"]) {
+    await expect.element(screen.getByText("海报角标", { exact: true })).toBeVisible();
+    for (const label of ["角标外观", "添加角标", "图片目录"]) {
       if (tagBadges) await expect.element(screen.getByText(label, { exact: true })).toBeVisible();
       else await expect.element(screen.getByText(label, { exact: true })).not.toBeInTheDocument();
     }
@@ -766,41 +766,32 @@ test("watermark controls support thumbnail-only downloads and follow the waterma
 });
 
 test("watermark settings preview responds to edits and exposes loading, error and disabled states", async () => {
-  const previewWatermark = vi.fn(async (_input: WatermarkPreviewInput) => ({
-    dataUrl:
+  const previewPosterBadges = vi.fn(
+    async (_input: AppPreviewPosterBadgesInput) =>
       "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j2l8AAAAASUVORK5CYII=",
-    warnings: [],
-  }));
-  const services = createSettingsServices({ previewWatermark });
+  );
+  const services = createSettingsServices({ previewPosterBadges });
   const screen = await render(
     <FormHarness services={services} values={{ download: { ...defaultConfiguration.download, tagBadges: true } }}>
       <WatermarkSettings />
     </FormHarness>,
   );
-  await expect.element(screen.getByRole("img", { name: "水印预览" })).toBeVisible();
-  expect(previewWatermark).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      target: "poster",
-      showAll: false,
-      settings: expect.objectContaining({ tagBadgeStyle: "mdcx" }),
-    }),
-  );
-  await screen.getByRole("button", { name: "背景图（fanart）", exact: true }).click();
-  await screen.getByLabelText("显示全部水印").click();
-  await expect.poll(() => previewWatermark.mock.lastCall?.[0]).toMatchObject({ target: "fanart", showAll: true });
-  const scaleField = screen.container.querySelector('[data-field-name="download.tagBadgeScale"]');
+  await expect.element(screen.getByRole("img", { name: "角标预览" })).toBeVisible();
+  expect(previewPosterBadges.mock.lastCall?.[0]).toMatchObject({
+    tagBadgeLook: "arrow",
+    tagBadgeItems: defaultConfiguration.download.tagBadgeItems,
+  });
+  await screen.getByRole("button", { name: "添加角标" }).click();
+  await screen.getByText("低画质", { exact: true }).click();
+  await expect.poll(() => previewPosterBadges.mock.lastCall?.[0].tagBadgeItems?.at(-1)?.condition).toBe("lowQuality");
+  const scaleField = screen.container.querySelector('[data-field-name="download.tagBadgeSizePercent"]');
   if (!scaleField) throw new Error("Scale field missing");
   const scale = page.elementLocator(scaleField).getByRole("spinbutton");
-  await scale.fill("0");
-  await screen.getByText("固定位置", { exact: true }).click();
-  await expect.element(screen.getByText("请输入有效的水印设置。")).toBeVisible();
-  await expect.element(scale).toBeVisible();
-  previewWatermark.mockRejectedValueOnce(new Error("broken custom image"));
-  await scale.fill("10");
-  await screen.getByText("固定位置", { exact: true }).click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("broken custom image");
+  previewPosterBadges.mockRejectedValueOnce(new Error("broken custom image"));
+  await scale.fill("125");
+  await expect.element(screen.getByText(/broken custom image/u)).toBeVisible();
   const toggle = screen.container.querySelector('[data-field-name="download.tagBadges"]');
   if (!toggle) throw new Error("Watermark switch missing");
   await page.elementLocator(toggle).getByRole("switch").click();
-  await expect.element(screen.getByRole("region", { name: "水印预览" })).not.toBeInTheDocument();
+  await expect.element(screen.getByRole("img", { name: "角标预览" })).not.toBeInTheDocument();
 });

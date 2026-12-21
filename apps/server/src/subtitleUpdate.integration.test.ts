@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { NetworkClient } from "@mdcz/runtime/network";
 import { acquireMediaTask, movieTaskKey } from "@mdcz/runtime/publication/mediaTasks";
 import { acquireOutputDirectories } from "@mdcz/runtime/publication/outputMutex";
-import { badgeBasePath, NfoGenerator } from "@mdcz/runtime/scrape";
+import { DownloadManager, NfoGenerator } from "@mdcz/runtime/scrape";
 import { Website } from "@mdcz/shared/enums";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
@@ -30,7 +30,7 @@ it("adds subtitle badges offline and preserves a replaced managed poster", async
   const token = await loginAsAdmin(fastify);
   const { rootId } = await createTestLibrary(fastify, token, root);
   await services.config.update({
-    download: { tagBadges: true, tagBadgeTypes: ["subtitle"], tagBadgeTargets: ["poster"], tagBadgeStyle: "ribbon" },
+    download: { tagBadges: true, tagBadgeItems: [{ condition: "subtitle", corner: "topLeft" }] },
   });
   const movie = {
     number: "ABC-704",
@@ -39,7 +39,6 @@ it("adds subtitle badges offline and preserves a replaced managed poster", async
     genres: [],
     scene_images: [],
     website: Website.JAVDB,
-    poster_source_url: "https://unused.example/poster.jpg",
   };
   const mediaPath = join(root, "ABC-704.mp4");
   const subtitlePath = join(root, "ABC-704.zh.srt");
@@ -50,13 +49,14 @@ it("adds subtitle badges offline and preserves a replaced managed poster", async
     .toBuffer();
   const generator = new NfoGenerator();
   const sha256 = createHash("sha256").update(base).digest("hex");
-  const posterRecord = { stamp: "", sha256, baseSha256: sha256 };
-  const xml = generator.mergeBadgeRecords(generator.buildXml(movie), { poster: posterRecord });
+  const posterRecord = { stamp: "", sha256 };
+  const xml = generator.mergePosterRecordXml(generator.buildXml(movie), posterRecord);
   await Promise.all([
     writeFile(mediaPath, "video"),
     writeFile(subtitlePath, "subtitle"),
     writeFile(nfoPath, xml),
     writeFile(poster, base),
+    writeFile(join(root, "thumb.jpg"), base),
   ]);
   const { repositories } = await services.persistence.getState();
   await repositories.library.upsertEntry({
@@ -68,6 +68,7 @@ it("adds subtitle badges offline and preserves a replaced managed poster", async
       assets: [
         { kind: "nfo", uri: "ABC-704.nfo", rootId, relativePath: "ABC-704.nfo", published: true },
         { kind: "poster", uri: "poster.jpg", rootId, relativePath: "poster.jpg", published: true },
+        { kind: "thumb", uri: "thumb.jpg", rootId, relativePath: "thumb.jpg", published: true },
       ],
     },
     files: [{ fileId: "managed-file", rootId, rootRelativePath: "ABC-704.mp4" }],
@@ -85,14 +86,14 @@ it("adds subtitle badges offline and preserves a replaced managed poster", async
   };
   expect(await update()).toMatchObject({ badgeStatus: "updated" });
   expect(await readFile(poster)).not.toEqual(base);
-  expect(await readFile(badgeBasePath(poster))).toEqual(base);
+  expect(await readFile(join(root, "thumb.jpg"))).toEqual(base);
   expect(await readFile(nfoPath, "utf8")).toContain("<tag>中文字幕</tag>");
-  expect((await repositories.library.getEntryById("managed-movie")).assets).toContainEqual(
+  expect((await repositories.library.getEntryById("managed-movie")).assets).not.toContainEqual(
     expect.objectContaining({ kind: "poster-base", published: true }),
   );
   expect(await update()).toMatchObject({ badgeStatus: "unchanged", metadataUpdated: false });
   await writeFile(poster, base);
-  await services.config.update({ download: { tagBadgePosition: "bottomRight" } });
+  await services.config.update({ download: { tagBadgeOpacity: 80 } });
   expect(await update()).toMatchObject({ badgeStatus: "skipped" });
   expect(await readFile(poster)).toEqual(base);
   expect(download).not.toHaveBeenCalled();
@@ -432,7 +433,14 @@ it("batch retries selected failure attempts across pages, including historical j
 
 it("publishes and tracks subtitle updates by path with durable idempotency and clear failures", async () => {
   const root = await createTempRoot("subtitle-update");
-  const image = await startTestImageServer();
+  const image = await startTestImageServer(
+    Buffer.concat([
+      await sharp({ create: { width: 200, height: 300, channels: 3, background: "yellow" } })
+        .jpeg()
+        .toBuffer(),
+      Buffer.alloc(60000),
+    ]),
+  );
   const { fastify, services } = await createTestServer();
   const token = await loginAsAdmin(fastify);
   const { rootId } = await createTestLibrary(fastify, token, root);
@@ -446,9 +454,6 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
   await services.config.update({
     download: {
       tagBadges: true,
-      tagBadgeTargets: ["poster"],
-      tagBadgeStyle: "ribbon",
-      tagBadgeResolutionStyle: "ribbon",
     },
     automation: { pathMappings: [{ from: "/media", to: root }] },
   });
@@ -461,15 +466,20 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
     website: Website.JAVDB,
     poster_source_url: `${image.url}/cover.png`,
   };
-  const nfo = new NfoGenerator().buildXml(data);
+  const base = await sharp({ create: { width: 200, height: 300, channels: 3, background: "red" } })
+    .jpeg()
+    .toBuffer();
+  const generator = new NfoGenerator();
+  const nfo = generator.mergePosterRecordXml(generator.buildXml(data), {
+    stamp: "",
+    sha256: createHash("sha256").update(base).digest("hex"),
+  });
   await writeFile(join(root, "259LUXU-1573.mp4"), "video");
   await writeFile(join(root, "259LUXU-1573-CD2.mp4"), "video part 2");
   await writeFile(join(root, "259LUXU-1573.srt"), "subtitle");
   await writeFile(join(root, "movie.nfo"), nfo);
   await writeFile(join(root, "259LUXU-1573.nfo"), nfo);
-  await sharp({ create: { width: 200, height: 300, channels: 3, background: "red" } })
-    .jpeg()
-    .toFile(join(root, "poster.jpg"));
+  await writeFile(join(root, "poster.jpg"), base);
   const state = await services.persistence.getState();
   await state.repositories.library.upsertEntry({
     movie: {
@@ -519,7 +529,11 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
   const job = (
     await fastify.inject({ method: "GET", url: `/api/automation/subtitles/jobs/${taskId}`, headers })
   ).json();
-  expect(job.result).toMatchObject({ metadataUpdated: true, badgeStatus: "updated", mediaServerNotified: false });
+  expect(job.result, JSON.stringify(job.warnings)).toMatchObject({
+    metadataUpdated: true,
+    badgeStatus: "updated",
+    mediaServerNotified: false,
+  });
   expect(await readFile(join(root, "movie.nfo"), "utf8")).toContain("<tag>中文字幕</tag>");
   expect(await readFile(join(root, "259LUXU-1573.nfo"), "utf8")).toContain("<tag>中文字幕</tag>");
   expect(await readFile(join(root, "movie.nfo"), "utf8")).toContain("259LUXU-1573");
@@ -539,15 +553,15 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
   const downloading = new Promise<void>((resolve) => {
     downloadStarted = resolve;
   });
-  const originalDownload = NetworkClient.prototype.getContent;
-  const downloads = vi.spyOn(NetworkClient.prototype, "getContent").mockImplementationOnce(async function (
-    this: NetworkClient,
-    url,
-    init,
+  await services.config.update({ download: { tagBadgeOpacity: 80 } });
+  const originalDownload = DownloadManager.prototype.downloadPlainPoster;
+  const downloads = vi.spyOn(DownloadManager.prototype, "downloadPlainPoster").mockImplementationOnce(async function (
+    this: DownloadManager,
+    input,
   ) {
     downloadStarted();
     await blocked;
-    return await originalDownload.call(this, url, init);
+    return await originalDownload.call(this, input);
   });
   await writeFile(join(root, "259LUXU-1573.srt"), "updated subtitle content");
   const second = await fastify.inject({ ...request, payload: { ...input, eventId: randomUUID() } });
@@ -644,7 +658,7 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
         .filter((asset) => asset.kind === "subtitle")
         .map((asset) => asset.fileId),
     ).toEqual(expect.arrayContaining(["file-1", "file-2"]));
-    expect(downloads).toHaveBeenCalledTimes(2);
+    expect(downloads).toHaveBeenCalledTimes(1);
     const unchangedNfoTime = (await stat(join(root, "movie.nfo"))).mtimeMs;
     const duplicate = await services.subtitleUpdates.enqueue({ ...input, eventId: randomUUID() });
     await expect
@@ -655,7 +669,7 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
       badgeStatus: "unchanged",
       mediaServerNotified: false,
     });
-    expect(downloads).toHaveBeenCalledTimes(2);
+    expect(downloads).toHaveBeenCalledTimes(1);
     expect((await stat(join(root, "movie.nfo"))).mtimeMs).toBe(unchangedNfoTime);
     expect((await fastify.inject({ ...request, payload: batch[199] })).json().taskId).toBe(followupId);
   } finally {
@@ -673,8 +687,11 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
   const secondJob = (
     await fastify.inject({ method: "GET", url: `/api/automation/subtitles/jobs/${secondId}`, headers })
   ).json();
-  expect(secondJob.result.badgeStatus).toBe("unchanged");
-  expect(await readFile(join(root, "poster.jpg"))).toEqual(firstPoster);
+  expect(secondJob.result.badgeStatus).toBe("updated");
+  const secondPoster = await readFile(join(root, "poster.jpg"));
+  expect(await readFile(join(root, "poster.jpg"))).toEqual(secondPoster);
+  expect(secondPoster).not.toEqual(firstPoster);
+  await services.config.update({ download: { tagBadgeOpacity: 70 } });
   const currentNfo = await readFile(join(root, "movie.nfo"), "utf8");
   await writeFile(join(root, "movie.nfo"), currentNfo.replace(`${image.url}/cover.png`, ""));
   const noSource = await fastify.inject({ ...request, payload: { ...input, eventId: randomUUID() } });
@@ -691,8 +708,8 @@ it("publishes and tracks subtitle updates by path with durable idempotency and c
     await fastify.inject({ method: "GET", url: `/api/automation/subtitles/jobs/${noSourceId}`, headers })
   ).json();
   expect(skipped.result).toMatchObject({ metadataUpdated: false, badgeStatus: "skipped" });
-  expect(skipped.warnings).toEqual(expect.arrayContaining([expect.stringContaining("原图来源")]));
-  expect(await readFile(join(root, "poster.jpg"))).toEqual(firstPoster);
+  expect(skipped.warnings).toEqual(expect.arrayContaining([expect.stringContaining("海报的来源")]));
+  expect(await readFile(join(root, "poster.jpg"))).toEqual(secondPoster);
   const conflict = await fastify.inject({ ...request, payload: { ...input, language: "en" } });
   expect(conflict.statusCode).toBe(409);
   const bad = await fastify.inject({

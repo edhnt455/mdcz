@@ -162,6 +162,7 @@ export const buildServer = (options: BuildServerOptions = {}): ServerApp => {
     persistence,
     roots: mediaRoots,
     network: networkClient,
+    imageHostCooldownStore,
     events: taskEvents,
     logger: runtimeLogs.getLogger("SubtitleUpdate"),
   });

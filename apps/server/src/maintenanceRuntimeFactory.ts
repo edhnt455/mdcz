@@ -1,21 +1,19 @@
-import { dirname, join } from "node:path";
 import type { PersistentCooldownStore } from "@mdcz/runtime/cooldown";
 import type { CrawlerProvider } from "@mdcz/runtime/crawler";
 import { MaintenanceRuntime, type MaintenanceRuntimeDependencies } from "@mdcz/runtime/maintenance";
 import type { NetworkClient } from "@mdcz/runtime/network";
 import {
-  applyImageWatermarks,
+  applyPosterTagBadgesIfNeeded,
   DownloadManager,
   FileOrganizer,
-  ImageWatermarkService,
   NfoGenerator,
+  PosterWatermarkService,
   type SiteResultSink,
   TranslateService,
 } from "@mdcz/runtime/scrape";
 import { runtimeLoggerService } from "@mdcz/runtime/shared";
 import type { TranslationMappingStore } from "@mdcz/runtime/translate";
 import type { ServerConfigService } from "./services/configService";
-import { resolveServerBundledMappingDirectory } from "./translationMappingStore";
 
 export interface ServerMaintenanceRuntimeDependencies {
   config: ServerConfigService;
@@ -31,9 +29,8 @@ export interface ServerMaintenanceRuntimeDependencies {
 
 export const createServerMaintenanceRuntime = (deps: ServerMaintenanceRuntimeDependencies): MaintenanceRuntime => {
   const logger = runtimeLoggerService.getLogger("maintenance");
-  const watermarkService = new ImageWatermarkService({
+  const watermarkService = new PosterWatermarkService({
     dataDir: deps.config.runtimePaths.dataDir,
-    builtinDirectory: join(dirname(resolveServerBundledMappingDirectory()), "watermark"),
   });
   return new MaintenanceRuntime({
     onPublished: deps.onPublished,
@@ -50,7 +47,7 @@ export const createServerMaintenanceRuntime = (deps: ServerMaintenanceRuntimeDep
     fileOrganizer: new FileOrganizer(logger),
     nfoGenerator: new NfoGenerator(),
     postProcessAssets: async ({ configuration, ...input }) =>
-      await applyImageWatermarks({
+      await applyPosterTagBadgesIfNeeded({
         ...input,
         config: configuration,
         dataDir: deps.config.runtimePaths.dataDir,

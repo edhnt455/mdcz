@@ -130,12 +130,12 @@ export class ServerPosterCropAdapter {
       this.config.get(),
     ]);
     const [nfo] = await readPosterNfos(nfoPaths);
-    const badgeRecords = nfo ? parseNfoSnapshot(nfo.xml).localState?.badgeRecords : undefined;
+    const posterRecord = nfo ? parseNfoSnapshot(nfo.xml).localState?.posterRecord : undefined;
     const session = await this.posterCropService.prepare(
       videoPath,
       configuration.naming.assetNamingMode,
       assets,
-      badgeRecords,
+      posterRecord,
     );
     return {
       rootId: root.id,

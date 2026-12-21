@@ -1,10 +1,8 @@
-import { dirname, join } from "node:path";
 import { type CrawlerProvider, probeSiteConnectivity } from "@mdcz/runtime/crawler";
 import { checkEmbyConnection, checkJellyfinConnection } from "@mdcz/runtime/mediaserver";
 import { checkConfiguredSiteCookies, type NetworkClient } from "@mdcz/runtime/network";
-import { ensureWatermarkDirectory, ImageWatermarkService } from "@mdcz/runtime/scrape";
+import { ensureWatermarkDirectory, PosterWatermarkService } from "@mdcz/runtime/scrape";
 import { testTranslation } from "@mdcz/runtime/translate";
-import type { WatermarkPreviewInput, WatermarkPreviewResult } from "@mdcz/shared/posterBadges";
 import type {
   AppEnsureWatermarkDirectoryResponse,
   CrawlerListSitesResponse,
@@ -17,15 +15,18 @@ import type {
   TranslateTestInputDto,
   TranslateTestResponse,
 } from "@mdcz/shared/serverDtos";
-import { resolveServerBundledMappingDirectory } from "../translationMappingStore";
+import {
+  type AppPreviewPosterBadgesInput,
+  type AppPreviewPosterBadgesResponse,
+  appPreviewPosterBadgesInputSchema,
+} from "@mdcz/shared/serverDtos";
 import type { ServerConfigService } from "./configService";
 
 export class RuntimeActionService {
-  async previewWatermark(input: WatermarkPreviewInput): Promise<WatermarkPreviewResult> {
-    return await new ImageWatermarkService({
-      dataDir: this.config.runtimePaths.dataDir,
-      builtinDirectory: join(dirname(resolveServerBundledMappingDirectory()), "watermark"),
-    }).preview(input);
+  async previewPosterBadges(input: AppPreviewPosterBadgesInput): Promise<AppPreviewPosterBadgesResponse> {
+    const service = new PosterWatermarkService({ dataDir: this.config.runtimePaths.dataDir });
+    const image = await service.renderPreview(appPreviewPosterBadgesInputSchema.parse(input));
+    return { imageDataUrl: `data:image/png;base64,${image.toString("base64")}` };
   }
   constructor(
     private readonly config: ServerConfigService,

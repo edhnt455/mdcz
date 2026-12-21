@@ -1,16 +1,16 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { configurationSchema } from "@mdcz/shared/config";
 import { Website } from "@mdcz/shared/enums";
 import sharp from "sharp";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { parseNfoSnapshot } from "../maintenance/nfoSnapshot";
-import { badgeBasePath, readManagedArtworkBase } from "./badgeArtwork";
-import { ImageWatermarkService } from "./ImageWatermarkService";
+import { applyAmazonPosters } from "../tools/amazonPoster";
 import { NfoGenerator } from "./nfo";
-import { applyImageWatermarks } from "./output/applyImageWatermarks";
 import { PosterCropService } from "./PosterCropService";
+import { PosterWatermarkService } from "./PosterWatermarkService";
+import { hashPosterFile } from "./posterBadges";
 
 it("crops the clean cover and publishes the exact selected framing for later redraws", async () => {
   const root = await mkdtemp(join(tmpdir(), "mdcz-crop-badge-base-"));
@@ -24,12 +24,11 @@ it("crops the clean cover and publishes the exact selected framing for later red
   const config = configurationSchema.parse({
     download: {
       tagBadges: true,
-      tagBadgeTargets: ["thumb", "poster"],
-      tagBadgeTypes: ["censored"],
+      tagBadgeItems: [{ condition: "censored", corner: "topLeft" }],
     },
   });
   const generator = new NfoGenerator();
-  const watermark = new ImageWatermarkService({ dataDir: root });
+  const watermark = new PosterWatermarkService({ dataDir: root });
   const service = new PosterCropService(watermark);
   const cover = await sharp(
     Buffer.from(
@@ -47,25 +46,7 @@ it("crops the clean cover and publishes the exact selected framing for later red
     scene_images: [],
     website: Website.DMM,
   };
-  const assets = await applyImageWatermarks({
-    assets: { thumb, sceneImages: [], downloaded: [thumb] },
-    config,
-    crawlerData,
-    dataDir: root,
-    watermarkService: watermark,
-    fileInfo: {
-      filePath: videoPath,
-      fileName: "ABC-123.mp4",
-      number: "ABC-123",
-      extension: ".mp4",
-      isSubtitled: false,
-    },
-    logger: {
-      warn: (message) => {
-        throw new Error(message);
-      },
-    },
-  });
+  const assets = { thumb, sceneImages: [], downloaded: [thumb] };
   const xml = generator.buildXml(crawlerData, { assets });
   await Promise.all(nfoPaths.map((path) => writeFile(path, xml)));
   const library = {
@@ -92,14 +73,14 @@ it("crops the clean cover and publishes the exact selected framing for later red
       },
     );
   const saved = await save();
-  expect(saved.sourcePath).toBe(badgeBasePath(thumb));
-  const cleanCrop = await readFile(badgeBasePath(poster));
-  const record = parseNfoSnapshot(await readFile(nfoPaths[0], "utf8")).localState?.badgeRecords?.poster;
+  expect(saved.sourcePath).toBe(thumb);
+  expect(await readFile(thumb)).toEqual(cover);
+  const record = parseNfoSnapshot(await readFile(nfoPaths[0], "utf8")).localState?.posterRecord;
   if (!record) throw new Error("missing cropped poster record");
   expect(record.stamp).toBeTruthy();
-  expect(parseNfoSnapshot(await readFile(nfoPaths[1], "utf8")).localState?.badgeRecords?.poster).toEqual(record);
-  await expect(readManagedArtworkBase(poster, record)).resolves.toEqual(cleanCrop);
-  const { data, info } = await sharp(cleanCrop).raw().toBuffer({ resolveWithObject: true });
+  expect(parseNfoSnapshot(await readFile(nfoPaths[1], "utf8")).localState?.posterRecord).toEqual(record);
+  expect(record.cut).toEqual({ source: "cover", crop: selection });
+  const { data, info } = await sharp(poster).raw().toBuffer({ resolveWithObject: true });
   expect(info).toMatchObject({ width: 400, height: 600 });
   const center = (300 * 400 + 200) * info.channels;
   expect(data[center]).toBeGreaterThan(240);
@@ -107,13 +88,48 @@ it("crops the clean cover and publishes the exact selected framing for later red
   expect(data[center + 2]).toBeLessThan(10);
   expect(library.writeEntry).toHaveBeenCalledWith(
     expect.objectContaining({
-      assets: expect.arrayContaining([expect.objectContaining({ kind: "poster-base", published: true })]),
+      assets: expect.arrayContaining([expect.objectContaining({ kind: "poster", published: true })]),
     }),
     [],
   );
-  await rm(badgeBasePath(thumb));
-  expect((await save()).sourcePath).toBe(thumb);
-  for (const nfoPath of nfoPaths) {
-    expect(parseNfoSnapshot(await readFile(nfoPath, "utf8")).localState?.badgeRecords?.poster).toBeUndefined();
-  }
+  expect((await service.prepare(videoPath, "fixed", { thumb, poster }, record)).initialCrop).toEqual(selection);
+
+  const url = "https://example.test/cover.jpg";
+  const [result] = await applyAmazonPosters(
+    {
+      download: async (_, path) => {
+        await writeFile(path, Buffer.concat([cover, Buffer.alloc(10000)]));
+        return path;
+      },
+    },
+    [{ nfoPath: nfoPaths[0], amazonPosterUrl: url }],
+    {
+      config,
+      dataDir: root,
+      roots: [{ id: "root", hostPath: root }],
+      outputs: {
+        publicationRoots: () => [{ id: "root", hostPath: root }],
+        publicationSnapshot: () => ({
+          ...library.publicationSnapshot(),
+          assets: nfoPaths.map((path) => ({
+            kind: "nfo",
+            fileId: null,
+            published: true,
+            itemId: "movie",
+            rootId: "root",
+            relativePath: basename(path),
+          })),
+        }),
+      },
+      library,
+    },
+  );
+  expect(result.success, result.error).toBe(true);
+  const sha256 = await hashPosterFile(result.savedPosterPath);
+  for (const path of nfoPaths)
+    expect(parseNfoSnapshot(await readFile(path, "utf8")).localState?.posterRecord).toMatchObject({
+      sha256,
+      cut: { source: url },
+      stamp: expect.stringContaining("censored"),
+    });
 });

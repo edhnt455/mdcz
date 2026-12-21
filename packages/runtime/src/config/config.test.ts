@@ -162,6 +162,14 @@ describe("runtime config helpers", () => {
         "[watch]",
         "enabled = true",
         "intervalMinutes = 30",
+        "[download]",
+        "tagBadges = true",
+        'tagBadgeTypes = ["subtitle","fourK"]',
+        'tagBadgePosition = "bottomLeft"',
+        "tagBadgeImageOverrides = true",
+        "tagBadgeScale = 8",
+        "[download.tagBadgePositions]",
+        'fourK = "topRight"',
       ].join("\n"),
       "utf8",
     );
@@ -182,6 +190,19 @@ describe("runtime config helpers", () => {
     expect(empty.personSync.actorAliases).toEqual({});
     expect((await new RuntimeConfigProfileStore({ configDir }).load()).personSync.actorAliases).toEqual({});
 
+    expect(loaded.download).toMatchObject({
+      tagBadges: true,
+      tagBadgeLook: "image",
+      tagBadgeSizePercent: 100,
+      tagBadgeItems: [
+        { condition: "subtitle", corner: "bottomLeft" },
+        { condition: "fourK", corner: "topRight" },
+      ],
+    });
+    expect((await new RuntimeConfigProfileStore({ configDir }).load()).download.tagBadgeItems).toEqual(
+      loaded.download.tagBadgeItems,
+    );
+    expect(await readFile(join(configDir, "default.toml"), "utf8")).not.toContain("tagBadgeTypes");
     expect(loaded.paths.actorPhotoFolder).toBe(join(mediaPath, "actors"));
     expect(loaded).not.toHaveProperty("watch");
     expect(service.takeLegacyConversion()).toEqual({

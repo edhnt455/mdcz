@@ -1,12 +1,6 @@
 import { Website } from "@mdcz/shared/enums";
-import {
-  type ActorProfile,
-  BADGE_ARTWORK_KINDS,
-  type BadgeArtworkRecords,
-  type CrawlerData,
-  type NfoLocalState,
-  type TranslationFailures,
-} from "@mdcz/shared/types";
+import { normalizedCropRegionSchema } from "@mdcz/shared/posterCrop";
+import type { ActorProfile, CrawlerData, NfoLocalState, PosterRecord, TranslationFailures } from "@mdcz/shared/types";
 import { XMLParser } from "fast-xml-parser";
 import { MDCZ_NFO_ELEMENTS } from "../scrape/nfo";
 import { detectNfoEdits, parseFingerprints } from "../scrape/nfoEdits";
@@ -65,16 +59,16 @@ const toStringArray = (value: unknown): string[] =>
 
 const getNodeText = (value: unknown): string | undefined => toStringValue(toRecord(value)?.["#text"] ?? value);
 
-const parseBadgeRecords = (mdcz: Record<string, unknown> | undefined): BadgeArtworkRecords | undefined => {
-  const records: BadgeArtworkRecords = {};
-  for (const kind of BADGE_ARTWORK_KINDS) {
-    const node = toRecord(mdcz?.[`${kind}_record`]);
-    const sha256 = toStringValue(node?.["@_sha256"]);
-    const baseSha256 = toStringValue(node?.["@_base_sha256"]);
-    if (!sha256 || !baseSha256 || ![sha256, baseSha256].every((hash) => /^[a-f0-9]{64}$/u.test(hash))) continue;
-    records[kind] = { sha256, baseSha256, stamp: toStringValue(node?.["@_stamp"]) ?? "" };
-  }
-  return Object.keys(records).length ? records : undefined;
+const parsePosterRecord = (node: Record<string, unknown> | undefined): PosterRecord | undefined => {
+  const sha256 = toStringValue(node?.["@_sha256"]);
+  if (!sha256) return undefined;
+  const record = { stamp: toStringValue(node?.["#text"]) ?? "", sha256 };
+  const source = toStringValue(node?.["@_source"]);
+  if (!source) return record;
+  const [x, y, width, height] = (toStringValue(node?.["@_crop"]) ?? "").split(",").map(Number);
+  const crop = normalizedCropRegionSchema.safeParse({ x, y, width, height });
+  // A cut that can't be read can't be repeated, so the poster counts as one MDCz can't vouch for.
+  return crop.success ? { ...record, cut: { source, crop: crop.data } } : undefined;
 };
 
 interface NfoIdentifier {
@@ -266,7 +260,7 @@ export const parseNfoSnapshot = (xml: string): ParsedNfoSnapshot => {
       fileinfo: toRecord(movieNode.fileinfo),
       sourcePin: pinnedSite && pinnedUrl ? { site: pinnedSite, url: pinnedUrl } : undefined,
       dateAdded: toStringValue(movieNode.dateadded),
-      badgeRecords: parseBadgeRecords(mdczNode),
+      posterRecord: parsePosterRecord(toRecord(mdczNode?.poster_record)),
       foreignElements: Object.fromEntries(Object.entries(movieNode).filter(([name]) => !MDCZ_NFO_ELEMENTS.has(name))),
     }),
   };

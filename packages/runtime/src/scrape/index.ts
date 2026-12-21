@@ -1,7 +1,6 @@
 export * from "./ActorImageService";
 export * from "./actorOutput";
 export * from "./aggregation";
-export * from "./badgeArtwork";
 export * from "./canonicalizeActorAliases";
 export * from "./crawlerOptions";
 export * from "./DirectoryInventory";
@@ -15,16 +14,16 @@ export {
   type ResolvedPublicationLayout,
 } from "./FileOrganizer";
 export * from "./FileScraper";
-export * from "./ImageWatermarkService";
 export * from "./media";
 export * from "./nfo";
 export * from "./organize/NamingEngine";
 export * from "./organize/versionLabels";
-export * from "./output/applyImageWatermarks";
+export * from "./output/applyPosterTagBadges";
 export * from "./output/executeOutputSteps";
 export * from "./output/prepareCrawlerDataForNfo";
 export * from "./output/prepareImageAlternativesForDownload";
 export * from "./PosterCropService";
+export * from "./PosterWatermarkService";
 export * from "./posterBadges";
 export * from "./preflightScrapeTask";
 export * from "./registeredArtifacts";

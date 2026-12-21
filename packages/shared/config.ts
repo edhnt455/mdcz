@@ -13,7 +13,7 @@ import {
 } from "./llm";
 import { localPathStyle } from "./localPath";
 import { mediaLibrariesConfigSchema } from "./mediaLibrary";
-import { tagBadgeSettingsSchema } from "./posterBadges";
+import { DEFAULT_POSTER_BADGE_ITEMS, POSTER_BADGE_LOOKS, posterBadgeItemSchema } from "./posterBadges";
 import { DEFAULT_R18_METADATA_LANGUAGE, R18_METADATA_LANGUAGE_OPTIONS } from "./r18";
 import { z } from "./zod";
 
@@ -270,10 +270,15 @@ const translateSchema = z.object({
   untranslatedJapaneseRunLength: z.number().int().min(1).default(5),
 });
 
-const downloadSchema = z.object({
+export const downloadSchema = z.object({
   downloadThumb: z.boolean().default(true),
   downloadPoster: z.boolean().default(true),
-  ...tagBadgeSettingsSchema.shape,
+  tagBadges: z.boolean().default(false),
+  tagBadgeLook: z.enum(POSTER_BADGE_LOOKS).default("arrow"),
+  tagBadgeItems: z.array(posterBadgeItemSchema).default(() => structuredClone(DEFAULT_POSTER_BADGE_ITEMS)),
+  tagBadgeSizePercent: z.number().int().min(25).max(300).default(100),
+  tagBadgeOpacity: z.number().int().min(10).max(100).default(100),
+  tagBadgeInsetPercent: z.number().int().min(0).max(20).default(3),
   downloadFanart: z.boolean().default(true),
   downloadSceneImages: z.boolean().default(true),
   downloadTrailer: z.boolean().default(true),

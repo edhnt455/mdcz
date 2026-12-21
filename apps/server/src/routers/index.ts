@@ -18,12 +18,12 @@ import {
   pendingIdInputSchema,
   pendingRetryInputSchema,
 } from "@mdcz/shared/pending";
-import { watermarkPreviewInputSchema } from "@mdcz/shared/posterBadges";
 import { scrapeConflictInputSchema, scrapeConflictResolveSchema } from "@mdcz/shared/scrapeConflict";
 import type { HealthResponse } from "@mdcz/shared/serverDtos";
 import {
   activityListInputSchema,
   apiKeyCreateInputSchema,
+  appPreviewPosterBadgesInputSchema,
   authLoginInputSchema,
   cancelCandidatesInputSchema,
   configImportInputSchema,
@@ -97,9 +97,9 @@ export const appRouter = t.router({
     }),
   }),
   app: t.router({
-    previewWatermark: protectedProcedure
-      .input(watermarkPreviewInputSchema)
-      .mutation(async ({ ctx, input }) => await ctx.services.runtimeActions.previewWatermark(input)),
+    previewPosterBadges: protectedProcedure
+      .input(appPreviewPosterBadgesInputSchema)
+      .mutation(async ({ ctx, input }) => await ctx.services.runtimeActions.previewPosterBadges(input)),
     ensureWatermarkDirectory: protectedProcedure.mutation(
       async ({ ctx }) => await ctx.services.runtimeActions.ensureWatermarkDirectory(),
     ),

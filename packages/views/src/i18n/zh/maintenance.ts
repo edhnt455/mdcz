@@ -3,7 +3,7 @@ import type { Messages } from "../en";
 export const maintenance: Messages["maintenance"] = {
   posterRedraw: {
     redraw: "应用时将重绘海报角标。",
-    kept: "无法核验无角标底图或当前海报，将保留现有海报。",
+    kept: "海报已被替换或无法核验，将保留现有海报。",
   },
   // PathPlanView
   pathChange: "路径变更",

@@ -1,6 +1,7 @@
 import { z } from "./zod";
 
-export const POSTER_TAG_BADGE_TYPE_OPTIONS = [
+/** The badges 0.24 drew, in its order; as conditions they keep their names. */
+export const POSTER_BADGE_TYPES_0_24 = [
   "subtitle",
   "censored",
   "umr",
@@ -11,97 +12,95 @@ export const POSTER_TAG_BADGE_TYPE_OPTIONS = [
   "eightK",
 ] as const;
 
-export type PosterTagBadgeType = (typeof POSTER_TAG_BADGE_TYPE_OPTIONS)[number];
+/** What a badge row checks a movie for. */
+export const POSTER_BADGE_CONDITIONS = [...POSTER_BADGE_TYPES_0_24, "lowQuality", "duration", "part", "tag"] as const;
 
-export const DEFAULT_POSTER_TAG_BADGE_TYPES: readonly PosterTagBadgeType[] = [
-  "subtitle",
-  "umr",
-  "leak",
-  "uncensored",
-  "fourK",
-  "eightK",
+export type PosterBadgeCondition = (typeof POSTER_BADGE_CONDITIONS)[number];
+
+export const POSTER_BADGE_CORNERS = ["topLeft", "topRight", "bottomLeft", "bottomRight"] as const;
+
+export type PosterBadgeCorner = (typeof POSTER_BADGE_CORNERS)[number];
+
+export const POSTER_BADGE_LOOKS = ["arrow", "pill", "tag", "image"] as const;
+
+export type PosterBadgeLook = (typeof POSTER_BADGE_LOOKS)[number];
+
+/** The text and colour of a row that sets none; a tag row's text is its first word. */
+export const POSTER_BADGE_DEFAULTS: Record<PosterBadgeCondition, { text: string; color: string }> = {
+  subtitle: { text: "中字", color: "#F04A3A" },
+  censored: { text: "有码", color: "#0F766E" },
+  umr: { text: "破解", color: "#E77A0C" },
+  leak: { text: "流出", color: "#2B6CB0" },
+  uncensored: { text: "无码", color: "#505B67" },
+  fullHd: { text: "1080P", color: "#6D28D9" },
+  fourK: { text: "4K", color: "#166534" },
+  eightK: { text: "8K", color: "#7C2D12" },
+  lowQuality: { text: "低清", color: "#6B7280" },
+  duration: { text: "长片", color: "#0E7490" },
+  part: { text: "分段", color: "#475569" },
+  tag: { text: "", color: "#7C3AED" },
+};
+
+export const POSTER_BADGE_IMAGE_EXTENSIONS = ["png", "webp", "jpg", "jpeg"] as const;
+
+const VALUE_CONDITIONS = ["duration", "tag"] as const;
+const PLAIN_CONDITIONS = POSTER_BADGE_CONDITIONS.filter(
+  (condition): condition is Exclude<PosterBadgeCondition, (typeof VALUE_CONDITIONS)[number]> =>
+    !(VALUE_CONDITIONS as readonly string[]).includes(condition),
+);
+
+const itemLook = {
+  corner: z.enum(POSTER_BADGE_CORNERS),
+  text: z
+    .string()
+    .trim()
+    .max(12)
+    .transform((value) => value || undefined)
+    .optional(),
+  color: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/u)
+    .optional(),
+};
+
+export const posterBadgeItemSchema = z.discriminatedUnion("condition", [
+  z.object({ condition: z.enum(PLAIN_CONDITIONS), ...itemLook }),
+  z.object({ condition: z.literal("duration"), hours: z.number().min(0.5).max(12).default(4), ...itemLook }),
+  // A row without words matches nothing, so a new row can be saved before its first word is typed.
+  z.object({
+    condition: z.literal("tag"),
+    words: z.array(z.string().trim().min(1).max(40)).default([]),
+    ...itemLook,
+  }),
+]);
+
+export type PosterBadgeItem = z.infer<typeof posterBadgeItemSchema>;
+export type PosterBadgeItemInput = z.input<typeof posterBadgeItemSchema>;
+
+export const DEFAULT_POSTER_BADGE_ITEMS: PosterBadgeItem[] = [
+  { condition: "subtitle", corner: "topLeft" },
+  { condition: "umr", corner: "topRight" },
+  { condition: "leak", corner: "topRight" },
+  { condition: "uncensored", corner: "topRight" },
+  { condition: "fourK", corner: "bottomRight" },
+  { condition: "eightK", corner: "bottomRight" },
 ];
 
-export const POSTER_TAG_BADGE_POSITION_OPTIONS = ["topLeft", "topRight", "bottomLeft", "bottomRight"] as const;
+/** A new row of the condition, with its value set to the condition's default. */
+export const newPosterBadgeItem = (condition: PosterBadgeCondition, corner: PosterBadgeCorner): PosterBadgeItem =>
+  posterBadgeItemSchema.parse({ condition, corner });
 
-export type PosterTagBadgePosition = (typeof POSTER_TAG_BADGE_POSITION_OPTIONS)[number];
+/** The text a row draws; empty only for a tag row with no text and no words yet. */
+export const posterBadgeLabel = (item: PosterBadgeItem): string =>
+  item.text?.trim() || (item.condition === "tag" ? (item.words[0] ?? "") : POSTER_BADGE_DEFAULTS[item.condition].text);
 
-export const TAG_BADGE_TARGETS = ["poster", "thumb", "fanart"] as const;
-export const TAG_BADGE_STYLES = ["mdcx", "ribbon"] as const;
-export const TAG_BADGE_LAYOUTS = ["horizontal", "clockwise", "counterclockwise"] as const;
-export const TAG_BADGE_FIXED_POSITIONS = ["auto", ...POSTER_TAG_BADGE_POSITION_OPTIONS] as const;
+export const posterBadgeColor = (item: PosterBadgeItem): string =>
+  (item.color ?? POSTER_BADGE_DEFAULTS[item.condition].color).toUpperCase();
 
-const fixedPosition = () => z.enum(TAG_BADGE_FIXED_POSITIONS).default("auto");
-
-export const tagBadgeSettingsSchema = z.object({
-  tagBadges: z.boolean().default(false),
-  tagBadgeTypes: z
-    .array(z.enum(POSTER_TAG_BADGE_TYPE_OPTIONS))
-    .max(8)
-    .default(() => [...DEFAULT_POSTER_TAG_BADGE_TYPES]),
-  tagBadgeTargets: z.array(z.enum(TAG_BADGE_TARGETS)).max(3).default(["poster", "thumb"]),
-  tagBadgePosition: z.enum(POSTER_TAG_BADGE_POSITION_OPTIONS).default("topLeft"),
-  tagBadgeStyle: z.enum(TAG_BADGE_STYLES).default("mdcx"),
-  tagBadgeResolutionStyle: z.enum(TAG_BADGE_STYLES).default("mdcx"),
-  tagBadgeLayout: z.enum(TAG_BADGE_LAYOUTS).default("horizontal"),
-  tagBadgeScale: z.number().min(2).max(100).default(9),
-  tagBadgeOffsetX: z.number().int().min(0).max(10000).default(0),
-  tagBadgeOffsetY: z.number().int().min(0).max(10000).default(0),
-  tagBadgeGap: z.number().int().min(0).max(10000).default(0),
-  tagBadgeImageOverrides: z.boolean().default(false),
-  tagBadgeDirectory: z.string().trim().max(4096).default(""),
-  tagBadgePositions: z
-    .object({
-      subtitle: fixedPosition(),
-      censored: fixedPosition(),
-      umr: fixedPosition(),
-      leak: fixedPosition(),
-      uncensored: fixedPosition(),
-      fullHd: fixedPosition(),
-      fourK: fixedPosition(),
-      eightK: fixedPosition(),
-    })
-    .default(
-      () =>
-        ({
-          subtitle: "auto",
-          censored: "auto",
-          umr: "auto",
-          leak: "auto",
-          uncensored: "auto",
-          fullHd: "auto",
-          fourK: "auto",
-          eightK: "auto",
-        }) as const,
-    ),
-});
-
-export type TagBadgeSettings = z.infer<typeof tagBadgeSettingsSchema>;
-
-export const watermarkPreviewInputSchema = z.object({
-  settings: tagBadgeSettingsSchema,
-  target: z.enum(TAG_BADGE_TARGETS),
-  showAll: z.boolean(),
-});
-
-export type WatermarkPreviewInput = z.input<typeof watermarkPreviewInputSchema>;
-export interface WatermarkPreviewResult {
-  dataUrl: string;
-  warnings: string[];
-}
-
-export const POSTER_TAG_BADGE_IMAGE_EXTENSIONS = ["png", "webp", "jpg", "jpeg"] as const;
-
-export type PosterTagBadgeImageExtension = (typeof POSTER_TAG_BADGE_IMAGE_EXTENSIONS)[number];
-
-// Chinese basenames are accepted file names for user-supplied badge images, not display text.
-export const POSTER_TAG_BADGE_IMAGE_FILENAMES: Record<PosterTagBadgeType, readonly string[]> = {
-  subtitle: ["sub", "subtitle", "中字"],
-  censored: ["youma", "censored", "有码"],
-  umr: ["umr", "破解"],
-  leak: ["leak", "流出"],
-  uncensored: ["wuma", "uncensored", "无码"],
-  fullHd: ["fullHd", "1080P"],
-  fourK: ["4k", "fourK", "4K"],
-  eightK: ["8k", "eightK", "8K"],
+/** Image files a row takes from the badge folder: named after its text, or for a 0.24 badge with default text also its old name. */
+export const posterBadgeImageNames = (item: PosterBadgeItem): string[] => {
+  const names = new Set([posterBadgeLabel(item)]);
+  if (!item.text && (POSTER_BADGE_TYPES_0_24 as readonly string[]).includes(item.condition)) names.add(item.condition);
+  names.delete("");
+  return [...names].flatMap((name) => POSTER_BADGE_IMAGE_EXTENSIONS.map((extension) => `${name}.${extension}`));
 };

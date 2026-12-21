@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { dirname, join } from "node:path";
 import { ScrapeConflictRepository } from "@mdcz/persistence";
 import type { CrawlerProvider } from "@mdcz/runtime/crawler";
 import type { MediaLibraryService } from "@mdcz/runtime/library";
@@ -8,11 +7,11 @@ import type { NetworkClient } from "@mdcz/runtime/network";
 import { withMovieTask } from "@mdcz/runtime/publication/mediaTasks";
 import {
   type AggregationService,
-  applyImageWatermarks,
+  applyPosterTagBadgesIfNeeded,
   type ImageHostCooldownStore,
-  ImageWatermarkService,
   NfoGenerator,
   PosterCropService,
+  PosterWatermarkService,
   type PrepareScrapeItem,
   ScrapeRunner,
 } from "@mdcz/runtime/scrape";
@@ -41,7 +40,6 @@ import type {
 } from "@mdcz/shared/serverDtos";
 import type { CrawlerData } from "@mdcz/shared/types";
 import type { TaskEventBus } from "../taskEvents";
-import { resolveServerBundledMappingDirectory } from "../translationMappingStore";
 import type { ServerConfigService } from "./configService";
 import type { MediaRootService } from "./mediaRootService";
 import type { ServerPersistenceService } from "./persistenceService";
@@ -77,7 +75,7 @@ export class ScrapeService {
   private readonly prepareScrapeItem?: PrepareScrapeItem;
   private readonly libraries: Pick<MediaLibraryService, "get">;
   private readonly taskGate: LibraryTaskGate;
-  private readonly imageWatermarkService: ImageWatermarkService;
+  private readonly posterWatermarkService: PosterWatermarkService;
   private runnerInstance: ScrapeRunner | null = null;
   private runnerInitPromise: Promise<ScrapeRunner> | null = null;
   private scrapeInvalidationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -111,14 +109,13 @@ export class ScrapeService {
       invalidate: () => this.taskEvents.invalidate("library", "pending", "scrape-history"),
     });
     this.nfoAdapter = new ServerNfoAdapter(this.mediaRoots, this.config, new NfoGenerator(), this.persistence);
-    this.imageWatermarkService = new ImageWatermarkService({
+    this.posterWatermarkService = new PosterWatermarkService({
       dataDir: this.config.runtimePaths.dataDir,
-      builtinDirectory: join(dirname(resolveServerBundledMappingDirectory()), "watermark"),
     });
     this.posterCropAdapter = new ServerPosterCropAdapter(
       this.mediaRoots,
       this.config,
-      new PosterCropService(this.imageWatermarkService),
+      new PosterCropService(this.posterWatermarkService),
       this.persistence,
     );
   }
@@ -171,7 +168,7 @@ export class ScrapeService {
           signal,
           signalService,
         }) =>
-          await applyImageWatermarks({
+          await applyPosterTagBadgesIfNeeded({
             assets,
             config: configuration,
             crawlerData,
@@ -182,7 +179,7 @@ export class ScrapeService {
             logger: runtimeLoggerService.getLogger("ScrapeRunner"),
             signal,
             signalService,
-            watermarkService: this.imageWatermarkService,
+            watermarkService: this.posterWatermarkService,
           }),
         logger: runtimeLoggerService.getLogger("ScrapeRunner"),
         onCommitted: (runId, result) => {

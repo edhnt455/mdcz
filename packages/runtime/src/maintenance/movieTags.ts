@@ -38,7 +38,7 @@ export const normalizeNfoLocalState = (localState: NfoLocalState | undefined): N
     !localState.fileinfo &&
     !localState.sourcePin &&
     !localState.dateAdded &&
-    !localState.badgeRecords &&
+    !localState.posterRecord &&
     !Object.keys(localState.foreignElements ?? {}).length
   )
     return undefined;
@@ -51,7 +51,7 @@ export const normalizeNfoLocalState = (localState: NfoLocalState | undefined): N
     fileinfo: localState.fileinfo,
     sourcePin: localState.sourcePin,
     dateAdded: localState.dateAdded,
-    badgeRecords: localState.badgeRecords,
+    posterRecord: localState.posterRecord,
     foreignElements: localState.foreignElements,
   };
 };

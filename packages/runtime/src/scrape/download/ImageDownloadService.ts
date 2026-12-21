@@ -86,6 +86,11 @@ export class ImageDownloadService {
     return saved;
   }
 
+  async probeImageSize(url: string, signal?: AbortSignal): Promise<ImageDimensions | undefined> {
+    const probed = await this.probeImageCandidate(url, 0, signal, true);
+    return probed.ok && this.hasProbeDimensions(probed) ? { width: probed.width, height: probed.height } : undefined;
+  }
+
   async downloadValidatedImageCandidate(
     url: string,
     outputPath: string,

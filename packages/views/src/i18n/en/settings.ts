@@ -75,37 +75,41 @@ export const settings = {
   } as Record<NfoField, string>,
   nfoFieldOption: (field: string, label: string) => `${field} (${label})`,
   translateFields: { title: "Title", plot: "Plot", genres: "Genres" } as Record<TranslationField, string>,
-  watermark: {
-    styles: {
-      mdcx: "MDCx · PNG badges",
-      ribbon: "Built-in ribbons",
+  badgePreview: {
+    title: "Badge preview",
+    roundedCorners: "Rounded poster",
+    failed: (error: string) => `Failed to render the badge preview: ${error}`,
+  },
+  badgeImages: {
+    openFolder: "Open folder",
+    copyServerPath: "Copy server path",
+    createDirFailed: (error: string) => `Failed to create the badge image folder: ${error}`,
+    openDirFailed: (error: string) => `Failed to open the badge image folder: ${error}`,
+    directory: "Image folder",
+    naming: (formats: string) =>
+      `Name each image after its badge's text, such as 中字.png or VR.png (${formats}). A badge without an image is drawn as an arrow.`,
+    advice: "Images are scaled to the badge height. Transparent PNG or WebP works best.",
+  },
+  downloadTopics: {
+    badgeLook: "Look",
+    badgeLooks: { arrow: "Arrow", pill: "Pill", tag: "Tag", image: "Image" },
+    badgeRows: {
+      hint: "Click a corner of the small poster to place a badge. Badges in the same corner stack in list order.",
+      add: "Add badge",
+      remove: (badge: string) => `Remove ${badge}`,
+      corner: (badge: string) => `Corner of ${badge}`,
+      text: "Badge text",
+      color: "Badge color",
+      duration: { before: "Runtime ≥", after: "h" },
+      addWord: "Add a word, then Enter",
+      removeWord: (word: string) => `Remove ${word}`,
+      groups: { subtitle: "Subtitles", classification: "Classification", quality: "Quality", other: "Other" },
+      subtitleHint: "File-name markers or Chinese subtitle files",
+      qualityHint: "By measured width, else the file name",
     },
-    targets: {
-      poster: "Poster",
-      thumb: "Thumbnail",
-      fanart: "Fanart",
-    },
-    layouts: {
-      horizontal: "Horizontal",
-      clockwise: "Clockwise",
-      counterclockwise: "Counterclockwise",
-    },
-    fixedPositions: "Fixed positions",
-    fixedHint:
-      "Fixed positions take priority; automatic watermarks follow the layout. Watermarks sharing a corner are arranged inward.",
-    auto: "Automatic",
-    preview: "Watermark preview",
-    previewTarget: "Preview image type",
-    showAll: "Show all watermarks",
-    loading: "Rendering preview…",
-    failed: "Preview failed",
-    invalid: "Enter valid settings to preview.",
-    previewHint:
-      "Sample: subtitles + cracked + 4K, filtered by enabled types. Show all is preview-only. Uses the same renderer as downloaded images.",
-    customHelp: "Custom image filenames",
-    customHint:
-      "PNG, WebP and JPEG are supported. Images keep their proportions. Missing types use the selected built-in style; unreadable images report an error.",
-    defaultDirectory: "Open / copy the default directory",
+    badgeSize: "Size",
+    badgeOpacity: "Opacity",
+    badgeInset: "Margin",
   },
   gotIt: "Got it",
   namingPreview: {

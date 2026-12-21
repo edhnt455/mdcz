@@ -2,6 +2,7 @@ import {
   BAIDU_SERVICE_OPTIONS,
   type Configuration,
   type DeepPartial,
+  downloadSchema,
   mirrorUrlSchema,
   type notificationsSchema,
 } from "./config";
@@ -1113,6 +1114,22 @@ export const appEnsureWatermarkDirectoryResponseSchema = z.object({
 });
 
 export type AppEnsureWatermarkDirectoryResponse = z.infer<typeof appEnsureWatermarkDirectoryResponseSchema>;
+
+export const appPreviewPosterBadgesInputSchema = downloadSchema.pick({
+  tagBadgeLook: true,
+  tagBadgeItems: true,
+  tagBadgeSizePercent: true,
+  tagBadgeOpacity: true,
+  tagBadgeInsetPercent: true,
+});
+
+export type AppPreviewPosterBadgesInput = z.input<typeof appPreviewPosterBadgesInputSchema>;
+
+export const appPreviewPosterBadgesResponseSchema = z.object({
+  imageDataUrl: z.string(),
+});
+
+export type AppPreviewPosterBadgesResponse = z.infer<typeof appPreviewPosterBadgesResponseSchema>;
 
 export const crawlerSiteInfoSchema = z.object({
   site: z.nativeEnum(Website),

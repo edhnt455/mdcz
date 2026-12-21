@@ -1,9 +1,9 @@
 import type { Configuration } from "@mdcz/shared/config";
 import type { Website } from "@mdcz/shared/enums";
-import type { WatermarkPreviewInput, WatermarkPreviewResult } from "@mdcz/shared/posterBadges";
 import type { ServerApiContract } from "@mdcz/shared/serverApi";
 import type {
   ApiKeyDto,
+  AppPreviewPosterBadgesInput,
   IntegrationStatusResponse,
   MediaServerTestInputDto,
   MediaServerTestResponse,
@@ -67,7 +67,7 @@ export interface SettingsServices {
   testMediaServer: (input: MediaServerTestInputDto) => Promise<MediaServerTestResponse>;
   checkCookies: (input: NetworkCheckCookiesInput) => Promise<NetworkCheckCookiesResponse>;
   ensureWatermarkDirectory: () => Promise<SettingsWatermarkDirectoryInfo>;
-  previewWatermark: (input: WatermarkPreviewInput) => Promise<WatermarkPreviewResult>;
+  previewPosterBadges: (input: AppPreviewPosterBadgesInput) => Promise<string>;
   getInFlightSaves: () => number;
   subscribeInFlightSaves?: (listener: () => void) => () => void;
   incrementInFlightSaves: () => void;

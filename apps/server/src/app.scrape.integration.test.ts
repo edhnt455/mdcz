@@ -5,10 +5,10 @@ import { NetworkClient } from "@mdcz/runtime/network";
 import { acquireMediaTask, movieTaskKey } from "@mdcz/runtime/publication/mediaTasks";
 import {
   type AggregationResult,
-  ImageWatermarkService,
+  hashPosterFile,
   LlmApiClient,
   NfoGenerator,
-  readManagedArtworkBase,
+  PosterWatermarkService,
   TranslateService,
 } from "@mdcz/runtime/scrape";
 import { defaultConfiguration } from "@mdcz/shared/config";
@@ -1223,7 +1223,7 @@ describe("buildServer scrape integration", () => {
     }
   });
 
-  it("applies configured watermarks to all selected image types using the shared runtime renderer", async () => {
+  it("applies configured badges only to the poster using the shared runtime renderer", async () => {
     const root = await createTempRoot("scrape-runtime-watermark");
     await writeFile(join(root, "ABC-123.mp4"), "video");
     const sourcePoster = Buffer.concat([
@@ -1254,9 +1254,7 @@ describe("buildServer scrape integration", () => {
           downloadSceneImages: false,
           downloadTrailer: false,
           tagBadges: true,
-          tagBadgeTypes: ["censored"],
-          tagBadgeTargets: ["poster", "thumb", "fanart"],
-          tagBadgePosition: "bottomRight",
+          tagBadgeItems: [{ condition: "censored", corner: "bottomRight" }],
         },
       },
     });
@@ -1275,18 +1273,10 @@ describe("buildServer scrape integration", () => {
 
     const expectedPosterPath = join(root, "expected-poster.png");
     await writeFile(expectedPosterPath, sourcePoster);
-    await new ImageWatermarkService({ dataDir: root }).applyTagBadges(
+    await new PosterWatermarkService({ dataDir: root }).applyTagBadges(
       expectedPosterPath,
-      [
-        {
-          id: "censored",
-          label: "有码",
-          colorStart: "#0F766E",
-          colorEnd: "#115E59",
-          accentColor: "#CCFBF1",
-        },
-      ],
-      { ...defaultConfiguration.download, tagBadgePosition: "bottomRight" },
+      [{ condition: "censored", corner: "bottomRight" }],
+      defaultConfiguration.download,
     );
 
     const expectedPoster = await readFile(expectedPosterPath);
@@ -1297,8 +1287,8 @@ describe("buildServer scrape integration", () => {
     for (const target of ["poster", "thumb", "fanart"]) {
       const serverImage = await readFile(join(root, `JAV_output/Actor A/ABC-123/${target}.png`));
       const pixels = await sharp(serverImage).raw().toBuffer();
-      expect(pixels.equals(sourcePixels)).toBe(false);
-      expect(pixels).toEqual(expectedPixels);
+      expect(pixels.equals(sourcePixels)).toBe(target !== "poster");
+      if (target === "poster") expect(pixels).toEqual(expectedPixels);
     }
   });
 
@@ -1631,9 +1621,10 @@ describe("buildServer scrape integration", () => {
     await services.config.update({
       download: {
         tagBadges: true,
-        tagBadgeTypes: ["uncensored", "leak"],
-        tagBadgeTargets: ["poster"],
-        tagBadgeStyle: "ribbon",
+        tagBadgeItems: [
+          { condition: "uncensored", corner: "topRight" },
+          { condition: "leak", corner: "topRight" },
+        ],
       },
     });
     const startResponse = await fastify.inject({
@@ -1654,13 +1645,13 @@ describe("buildServer scrape integration", () => {
       const poster = entry.assets.find((asset) => asset.kind === "poster")?.relativePath;
       const nfo = entry.assets.find((asset) => asset.kind === "nfo")?.relativePath;
       if (!poster || !nfo) throw new Error("Missing published poster or NFO");
-      const record = parseNfoSnapshot(await readFile(join(root, nfo), "utf8")).localState?.badgeRecords?.poster;
+      const record = parseNfoSnapshot(await readFile(join(root, nfo), "utf8")).localState?.posterRecord;
       if (!record) throw new Error("Missing published poster record");
-      return { record, base: await readManagedArtworkBase(join(root, poster), record) };
+      expect(await hashPosterFile(join(root, poster))).toBe(record.sha256);
+      return record;
     };
     const before = await badgeArtwork(originalEntry);
-    expect(before.record.stamp).toBeTruthy();
-    expect(before.base).toBeInstanceOf(Buffer);
+    expect(before.stamp).toBeTruthy();
     const downloadCount = download.mock.calls.length;
     expect(originalEntry.files).toHaveLength(names.length);
     await expect(readFile(join(root, names[0]))).rejects.toMatchObject({ code: "ENOENT" });
@@ -1716,9 +1707,8 @@ describe("buildServer scrape integration", () => {
     expect(download).toHaveBeenCalledTimes(downloadCount);
     const confirmed = await state.repositories.library.getEntryById(originalEntry.id);
     const after = await badgeArtwork(confirmed);
-    expect(after.record.stamp).not.toBe(before.record.stamp);
-    expect(after.record.sha256).not.toBe(before.record.sha256);
-    expect(after.base).toEqual(before.base);
+    expect(after.stamp).not.toBe(before.stamp);
+    expect(after.sha256).not.toBe(before.sha256);
     expect(confirmed.files.map((file) => file.id).sort()).toEqual(originalEntry.files.map((file) => file.id).sort());
     for (const file of confirmed.files) {
       expect(file.rootRelativePath).toContain("流出");

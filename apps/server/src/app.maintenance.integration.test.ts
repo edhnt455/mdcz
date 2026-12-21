@@ -5,10 +5,10 @@ import { MaintenanceRuntime, parseNfoSnapshot } from "@mdcz/runtime/maintenance"
 import { NetworkClient } from "@mdcz/runtime/network";
 import type { AggregationService } from "@mdcz/runtime/scrape";
 import {
-  applyImageWatermarks,
-  badgeBasePath,
+  applyPosterTagBadgesIfNeeded,
   DownloadManager,
   FileOrganizer,
+  hashPosterFile,
   MemoryImageHostCooldownStore,
   NfoGenerator,
 } from "@mdcz/runtime/scrape";
@@ -284,9 +284,7 @@ describe("buildServer maintenance integration", () => {
     const initial = configurationSchema.parse({
       download: {
         tagBadges: true,
-        tagBadgeTypes: ["censored"],
-        tagBadgeTargets: ["poster"],
-        tagBadgePosition: "topLeft",
+        tagBadgeItems: [{ condition: "censored", corner: "topLeft" }],
       },
     });
     const base = await sharp({ create: { width: 400, height: 600, channels: 3, background: "#157060" } })
@@ -306,16 +304,18 @@ describe("buildServer maintenance integration", () => {
           title: number,
           number,
           poster_url: posterName,
+          thumb_url: index === 0 ? `${number}-thumb.jpg` : undefined,
           actors: [],
           genres: [],
           scene_images: [],
           website: Website.DMM,
         };
         await Promise.all([writeFile(filePath, "video"), writeFile(poster, base)]);
+        if (index === 0) await writeFile(join(directory, `${number}-thumb.jpg`), base);
         const assets =
           index === 2
             ? { poster, sceneImages: [], downloaded: [] }
-            : await applyImageWatermarks({
+            : await applyPosterTagBadgesIfNeeded({
                 assets: { poster, sceneImages: [], downloaded: [poster] },
                 crawlerData,
                 config: initial,
@@ -327,7 +327,15 @@ describe("buildServer maintenance integration", () => {
                   },
                 },
               });
-        await writeFile(nfoPath, generator.buildXml(crawlerData, { assets }));
+        const xml = generator.buildXml(crawlerData, { assets });
+        // Pre-upgrade NFOs stored their badge stamp as an attribute.
+        const legacy = xml.replace(
+          /<poster_record sha256="([a-f0-9]+)">[^<]*<\/poster_record>/u,
+          '<poster_record sha256="$1" base_sha256="$1" stamp="legacy"/>',
+        );
+        if (index < 2) expect(legacy).toContain('stamp="legacy"');
+        await writeFile(nfoPath, legacy);
+        if (index === 0) await writeFile(join(directory, ".ABC-601-poster.mdcz-base.jpg"), base);
         if (index === 1) await writeFile(poster, manual);
         repositories.siteResults.record(number, [
           { site: Website.DMM, status: "success", elapsedMs: 1, data: crawlerData },
@@ -339,9 +347,7 @@ describe("buildServer maintenance integration", () => {
       translate: { enableTranslation: false },
       download: {
         tagBadges: true,
-        tagBadgeTypes: ["censored"],
-        tagBadgeTargets: ["poster"],
-        tagBadgePosition: "bottomRight",
+        tagBadgeItems: [{ condition: "censored", corner: "bottomRight" }],
         nfoNaming: "filename",
       },
     });
@@ -371,14 +377,11 @@ describe("buildServer maintenance integration", () => {
     ]);
     await apply(sessionId);
     expect(await readFile(fixtures[0].poster)).not.toEqual(fixtures[0].original);
-    expect(await readFile(badgeBasePath(fixtures[0].poster))).toEqual(base);
-    expect(
-      parseNfoSnapshot(await readFile(fixtures[0].nfoPath, "utf8")).localState?.badgeRecords?.poster?.stamp,
-    ).toBeTruthy();
+    expect(parseNfoSnapshot(await readFile(fixtures[0].nfoPath, "utf8")).localState?.posterRecord?.stamp).toBeTruthy();
     expect(await readFile(fixtures[1].poster)).toEqual(manual);
     expect(await readFile(fixtures[2].poster)).toEqual(base);
     const published = (await repositories.library.listEntries({ query: "ABC-601" }))[0];
-    expect(published.assets).toEqual(
+    expect(published.assets).not.toEqual(
       expect.arrayContaining([expect.objectContaining({ kind: "poster-base", published: true })]),
     );
 
@@ -386,9 +389,10 @@ describe("buildServer maintenance integration", () => {
     const disabled = await startMaintenancePreview(fastify, token, library, "remerge", [fixtures[0].fileName]);
     expect(disabled.session.previews[0].posterRedraw).toBe("redraw");
     await apply(disabled.sessionId);
-    expect(await readFile(fixtures[0].poster)).toEqual(base);
-    const record = parseNfoSnapshot(await readFile(fixtures[0].nfoPath, "utf8")).localState?.badgeRecords?.poster;
-    expect(record).toMatchObject({ stamp: "", sha256: record?.baseSha256 });
+    expect(await sharp(fixtures[0].poster).raw().toBuffer()).toEqual(await sharp(base).raw().toBuffer());
+    const record = parseNfoSnapshot(await readFile(fixtures[0].nfoPath, "utf8")).localState?.posterRecord;
+    expect(record).toMatchObject({ stamp: "", sha256: await hashPosterFile(fixtures[0].poster) });
+    expect(await readFile(join(directory, ".ABC-601-poster.mdcz-base.jpg"))).toEqual(base);
     expect(crawl).not.toHaveBeenCalled();
     expect(download).not.toHaveBeenCalled();
   });

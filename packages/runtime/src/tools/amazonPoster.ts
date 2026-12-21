@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { buildMovieAssetFileNames, isMovieNfoBaseName, MOVIE_NFO_BASE_NAME } from "@mdcz/shared/assetNaming";
+import type { Configuration } from "@mdcz/shared/config";
+import { resolvePosterEditorCropRegion } from "@mdcz/shared/posterCrop";
 import type {
   AmazonPosterApplyResultItem,
   AmazonPosterLookupResult,
@@ -17,6 +19,9 @@ import { publicationJournal } from "../publication/publicationJournal";
 import type { PublicationOutputPort } from "../publication/types";
 import { WriteOutput } from "../publication/WriteOutput";
 import { DirectoryInventory } from "../scrape/DirectoryInventory";
+import { readPosterNfos } from "../scrape/PosterCropService";
+import { PosterWatermarkService } from "../scrape/PosterWatermarkService";
+import { preparePosterCut } from "../scrape/posterOutput";
 import { type ImageValidation, validateImage } from "../scrape/utils/image";
 import { type RuntimeLogger, runtimeLoggerService } from "../shared";
 import {
@@ -117,6 +122,8 @@ export interface AmazonPosterDependencies {
 }
 
 export type AmazonPosterApplyDependencies = AmazonPosterDependencies & {
+  config: Configuration;
+  dataDir: string;
   roots: readonly { id: string; hostPath: string }[];
   outputs?: PublicationOutputPort;
   library?: MovieLibrary;
@@ -225,7 +232,7 @@ export const lookupAmazonPoster = async (
 };
 
 export const applyAmazonPosters = async (
-  networkClient: RuntimeDownloadNetworkClient,
+  networkClient: Pick<RuntimeDownloadNetworkClient, "download">,
   items: Array<{ nfoPath: string; amazonPosterUrl: string }>,
   dependencies: AmazonPosterApplyDependencies,
 ): Promise<AmazonPosterApplyResultItem[]> => {
@@ -254,7 +261,6 @@ export const applyAmazonPosters = async (
         await networkClient.download(item.amazonPosterUrl.trim(), tempPosterPath);
         const validation = await validateImageFn(tempPosterPath);
         if (!validation.valid) throw new Error(`图片校验失败：${validation.reason ?? "parse_failed"}`);
-        const staged = await stat(tempPosterPath);
         const registered = dependencies.outputs
           ? await resolveRegisteredNfoPaths(normalizedNfoPath, dependencies.outputs, async (id) => {
               const root = dependencies.roots.find((root) => root.id === id);
@@ -263,30 +269,46 @@ export const applyAmazonPosters = async (
             })
           : undefined;
         const inventory = new DirectoryInventory();
-        const release = await acquireOutputDirectories([savedPosterPath], (directory) =>
-          inventory.canonicalDirectory(directory),
+        const videoPath = registered?.mediaPaths[0];
+        const nfos = await readPosterNfos(registered?.paths ?? [normalizedNfoPath], inventory);
+        const artifacts = await preparePosterCut(
+          tempPosterPath,
+          savedPosterPath,
+          {
+            source: item.amazonPosterUrl.trim(),
+            crop: resolvePosterEditorCropRegion(validation.width, validation.height),
+          },
+          inventory,
+          {
+            config: dependencies.config,
+            videoPath: videoPath ?? normalizedNfoPath,
+            nfos,
+            watermark: new PosterWatermarkService({ dataDir: dependencies.dataDir }),
+          },
+        );
+        const release = await acquireOutputDirectories(
+          artifacts.map((a) => a.targetPath),
+          (dir) => inventory.canonicalDirectory(dir),
         );
         try {
-          await new WriteOutput(undefined, logger).install(
-            [{ targetPath: savedPosterPath, sourcePath: tempPosterPath, size: staged.size, consume: true }],
-            {
-              protectedMediaFiles: registered?.mediaPaths,
-              commit: async () => {
-                if (!registered) return;
-                if (!dependencies.library) throw new Error("写入已登记的海报需要同步更新媒体库");
-                const ref = toRootFileRef(savedPosterPath, dependencies.roots);
-                await writePublishedMovie(dependencies.library, registered.movieId, [
-                  {
-                    kind: "poster",
-                    uri: ref.relativePath,
-                    rootId: ref.rootId,
-                    relativePath: ref.relativePath,
-                    published: true,
-                  },
-                ]);
-              },
+          await new WriteOutput(undefined, logger).install(artifacts, {
+            protectedMediaFiles: registered?.mediaPaths,
+            validate: () => inventory.assertUnchanged(nfos.map((nfo) => nfo.path)),
+            commit: async () => {
+              if (!registered) return;
+              if (!dependencies.library) throw new Error("写入已登记的海报需要同步更新媒体库");
+              const ref = toRootFileRef(savedPosterPath, dependencies.roots);
+              await writePublishedMovie(dependencies.library, registered.movieId, [
+                {
+                  kind: "poster",
+                  uri: ref.relativePath,
+                  rootId: ref.rootId,
+                  relativePath: ref.relativePath,
+                  published: true,
+                },
+              ]);
             },
-          );
+          });
         } finally {
           release();
         }

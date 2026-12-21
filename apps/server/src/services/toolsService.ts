@@ -208,6 +208,8 @@ export class ToolsService {
           }
           const state = await this.persistence.getState();
           const results = await applyAmazonPosters(this.networkClient, items, {
+            config: await this.config.get(),
+            dataDir: this.config.runtimePaths.dataDir,
             outputs: state.repositories.library,
             library: state.repositories.library,
             roots: await this.mediaRoots.listRoots(),

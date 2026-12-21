@@ -1,4 +1,4 @@
-import { lstat, mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
 import { basename, dirname, extname, join } from "node:path";
 import type { MediaRoot } from "@mdcz/media-store";
 import { filesystemPathKey, resolveRootRelativePath, toRootRelativePath } from "@mdcz/media-store";
@@ -44,7 +44,6 @@ import { createStagingDirectory, removeStagingDirectory } from "../publication/p
 import type { PublicationOutputPort } from "../publication/types";
 import { WriteOutput } from "../publication/WriteOutput";
 import { AggregationService, type CrawlerPort, mergeSiteData, type SiteResultSink } from "../scrape/aggregation";
-import { badgeBasePath, readManagedArtworkBase, resolveArtworkBadges } from "../scrape/badgeArtwork";
 import { canonicalizeCrawlerDataActorAliases } from "../scrape/canonicalizeActorAliases";
 import { DirectoryInventory } from "../scrape/DirectoryInventory";
 import type { DownloadManager } from "../scrape/download";
@@ -54,6 +53,7 @@ import type { NfoGenerator } from "../scrape/nfo";
 import { editedKeys } from "../scrape/nfoEdits";
 import { assignVersionLabels } from "../scrape/organize/versionLabels";
 import { downloadCrawlerAssets, prepareOutputCrawlerData, writePreparedNfo } from "../scrape/output/executeOutputSteps";
+import { decidePosterRebuild, resolvePosterBadgeStamp } from "../scrape/posterBadges";
 import { prepareOnlineMetadata } from "../scrape/prepareOnlineMetadata";
 import { publishMetadata } from "../scrape/publishMetadata";
 import type { PrepareScrapeItem } from "../scrape/ScrapeRunner";
@@ -396,7 +396,7 @@ export class MaintenanceRuntime {
       const posterRedraw =
         applied.assetDecisions?.poster === "replace" || preset.assetPolicy === "replace"
           ? undefined
-          : (await this.planPosterRedraw(preset, config, entry, files, applied.crawlerData))?.status;
+          : await this.planPosterRedraw(preset, config, entry, files, applied.crawlerData, signal);
 
       const { pathDiff, affectedFiles } = await this.previewPaths({
         presetId: input.presetId,
@@ -656,7 +656,6 @@ export class MaintenanceRuntime {
                 movieBaseName: sharedPlan.plan ? basename(sharedPlan.plan.nfoPath, ".nfo") : undefined,
               }),
               existingAssets: file.assets,
-              existingBadgeRecords: file.nfoLocalState?.badgeRecords,
               existingNfoPath: file.nfoPath,
             };
           }),
@@ -738,32 +737,46 @@ export class MaintenanceRuntime {
             committed?.assetDecisions?.poster !== "replace" &&
             !(downloadedAssets.poster && downloadedAssets.downloaded.includes(downloadedAssets.poster))
           ) {
-            const redraw = await this.planPosterRedraw(preset, config, entry, files, preparedCrawlerData);
-            if (redraw?.status === "kept") {
+            const redraw = await this.planPosterRedraw(preset, config, entry, files, preparedCrawlerData, signal);
+            if (redraw === "kept") {
               (this.deps.logger ?? runtimeLoggerService.getLogger("MaintenanceRuntime")).warn(
-                `[${entry.fileInfo.number}] 无法核验海报或无角标底图，已保留原海报`,
+                `[${entry.fileInfo.number}] 无法核验海报，已保留原海报`,
               );
-            } else if (redraw?.status === "redraw") {
+            } else if (redraw === "redraw") {
               if (!stagingDir) {
                 await mkdir(stagingParent, { recursive: true });
                 stagingDir = await createStagingDirectory(stagingParent);
               }
               const name = `.mdcz-poster-redraw${extname(currentPoster)}`;
-              redrawnPoster = join(stagingDir, name);
-              await writeFile(redrawnPoster, redraw.base, { flag: "wx" });
-              for (const member of members) {
-                const target = member.assetLayout.retained.get(currentPoster);
-                if (!target) throw new Error("角标重绘缺少已登记的海报目标");
-                member.assetLayout = {
-                  ...member.assetLayout,
-                  staged: new Map([...member.assetLayout.staged, [name, target]]),
+              if (!this.deps.downloadManager) throw new Error("重建海报需要下载服务");
+              const cover = downloadedAssets.thumb ?? entry.assets.thumb;
+              redrawnPoster = await this.deps.downloadManager.downloadPlainPoster({
+                data: preparedCrawlerData,
+                coverAlternatives: committed?.imageAlternatives?.thumb_url,
+                cut: entry.nfoLocalState?.posterRecord?.cut,
+                targetPath: join(stagingDir, name),
+                thumbPath: cover === currentPoster ? undefined : cover,
+                signal,
+              });
+              if (!redrawnPoster) {
+                (this.deps.logger ?? runtimeLoggerService.getLogger("MaintenanceRuntime")).warn(
+                  "无法取得海报来源，已保留原海报",
+                );
+              } else {
+                for (const member of members) {
+                  const target = member.assetLayout.retained.get(currentPoster);
+                  if (!target) throw new Error("角标重绘缺少已登记的海报目标");
+                  member.assetLayout = {
+                    ...member.assetLayout,
+                    staged: new Map([...member.assetLayout.staged, [basename(redrawnPoster), target]]),
+                  };
+                }
+                downloadedAssets = {
+                  ...downloadedAssets,
+                  poster: redrawnPoster,
+                  downloaded: [...downloadedAssets.downloaded, redrawnPoster],
                 };
               }
-              downloadedAssets = {
-                ...downloadedAssets,
-                poster: redrawnPoster,
-                downloaded: [...downloadedAssets.downloaded, redrawnPoster],
-              };
             }
           }
           if (this.deps.postProcessAssets && stagingDir) {
@@ -776,14 +789,8 @@ export class MaintenanceRuntime {
               signal,
               signalService: this.deps.signalService,
             });
-            if (redrawnPoster && !downloadedAssets.badgeRecords?.poster) {
-              downloadedAssets = {
-                ...downloadedAssets,
-                poster: currentPoster,
-                downloaded: downloadedAssets.downloaded.filter((path) => path !== redrawnPoster),
-                badgeRecords: { ...downloadedAssets.badgeRecords, poster: entry.nfoLocalState?.badgeRecords?.poster },
-              };
-              redrawnPoster = undefined;
+            if (redrawnPoster && downloadedAssets.posterRecord && entry.nfoLocalState?.posterRecord?.cut) {
+              downloadedAssets.posterRecord.cut = entry.nfoLocalState.posterRecord.cut;
             }
           }
 
@@ -903,9 +910,8 @@ export class MaintenanceRuntime {
             const actorCopies = published.artifacts.flatMap((artifact) =>
               "sourcePath" in artifact && basename(dirname(artifact.targetPath)) === ".actors" ? [artifact] : [],
             );
-            const redrawSources = new Set(redrawnPoster ? [redrawnPoster, badgeBasePath(redrawnPoster)] : []);
             const redrawTargets = published.artifacts.flatMap((artifact) =>
-              "sourcePath" in artifact && redrawSources.has(artifact.sourcePath) ? [artifact.targetPath] : [],
+              "sourcePath" in artifact && artifact.sourcePath === redrawnPoster ? [artifact.targetPath] : [],
             );
             const ownershipPaths = [
               ...new Set([
@@ -1048,7 +1054,8 @@ export class MaintenanceRuntime {
     entry: LocalScanEntry,
     files: readonly LocalScanEntry[],
     data: CrawlerData | undefined,
-  ): Promise<{ status: "redraw"; base: Buffer } | { status: "kept" } | undefined> {
+    signal?: AbortSignal,
+  ): Promise<PosterRedraw | undefined> {
     const path = entry.assets.poster;
     if (
       !this.deps.postProcessAssets ||
@@ -1059,13 +1066,15 @@ export class MaintenanceRuntime {
       (preset.dataSource === "local" && !config.download.generateNfo)
     )
       return undefined;
-    const { stamp } = resolveArtworkBadges("poster", data, entry.fileInfo, entry.nfoLocalState, config.download);
-    const record = entry.nfoLocalState?.badgeRecords?.poster;
-    if ((record?.stamp ?? "") === stamp) return undefined;
-    if (!record || files.some((file) => file.assets.poster !== path)) return { status: "kept" };
-    await this.inventory.stats(path);
-    const base = await readManagedArtworkBase(path, record);
-    return base ? { status: "redraw", base } : { status: "kept" };
+    if (files.some((file) => file.assets.poster !== path)) return "kept";
+    const { stamp } = resolvePosterBadgeStamp(data, entry.fileInfo, entry.nfoLocalState, config.download);
+    return decidePosterRebuild(path, entry.nfoLocalState?.posterRecord, stamp, async () =>
+      this.deps.downloadManager?.plainPosterSize({
+        data,
+        thumbPath: entry.assets.thumb === path ? undefined : entry.assets.thumb,
+        signal,
+      }),
+    );
   }
 
   private memberIndex(files: readonly LocalScanEntry[], entry: LocalScanEntry): number {

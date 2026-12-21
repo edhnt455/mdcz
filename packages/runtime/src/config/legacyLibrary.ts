@@ -1,10 +1,39 @@
 import path from "node:path";
 import type { MediaLibrarySettings } from "@mdcz/shared/mediaLibrary";
+import { DEFAULT_POSTER_BADGE_ITEMS, POSTER_BADGE_CORNERS, POSTER_BADGE_TYPES_0_24 } from "@mdcz/shared/posterBadges";
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 const text = (value: unknown, fallback: string): string => (typeof value === "string" ? value.trim() : fallback);
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === "boolean" ? value : fallback);
+
+function convertPosterBadges(download: Record<string, unknown>) {
+  if (
+    "tagBadgeItems" in download ||
+    ![
+      "tagBadgeTypes",
+      "tagBadgePositions",
+      "tagBadgePosition",
+      "tagBadgeTargets",
+      "tagBadgeScale",
+      "tagBadgeImageOverrides",
+    ].some((key) => key in download)
+  )
+    return false;
+  const positions = record(download.tagBadgePositions);
+  const types = download.tagBadgeTypes;
+  const corner = (value: unknown) => POSTER_BADGE_CORNERS.find((c) => c === value);
+  const start = corner(download.tagBadgePosition) ?? "topLeft";
+  download.tagBadgeItems = POSTER_BADGE_TYPES_0_24.filter((type) =>
+    Array.isArray(types) ? types.includes(type) : DEFAULT_POSTER_BADGE_ITEMS.some((item) => item.condition === type),
+  ).map((condition) => ({ condition, corner: corner(positions[condition]) ?? start }));
+  if (download.tagBadgeImageOverrides === true) download.tagBadgeLook = "image";
+  if (Array.isArray(download.tagBadgeTargets) && !download.tagBadgeTargets.includes("poster"))
+    download.tagBadges = false;
+  if (typeof download.tagBadgeScale === "number")
+    download.tagBadgeSizePercent = Math.max(25, Math.min(300, Math.round((download.tagBadgeScale * 100) / 8)));
+  return true;
+}
 
 export interface LegacyConfigurationConversion {
   /** The library the single-directory settings described; absent when no media directory was set. */
@@ -27,7 +56,8 @@ export const convertLegacyConfiguration = (raw: unknown): LegacyConfigurationCon
     ["metadataOnly", "successFileMove", "successFileRename"].some((key) => key in behavior) ||
     ["folderTemplate", "fileTemplate"].some((key) => key in naming) ||
     "watch" in document;
-  if (!legacy) return undefined;
+  const badgesConverted = convertPosterBadges(record(document.download));
+  if (!legacy) return badgesConverted ? {} : undefined;
 
   const mediaPath = text(paths.mediaPath, "");
   const hasMediaPath = Boolean(mediaPath) && path.isAbsolute(mediaPath);

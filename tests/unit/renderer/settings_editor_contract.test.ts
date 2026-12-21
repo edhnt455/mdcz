@@ -17,7 +17,7 @@ describe("settings editor metadata and filtering", () => {
   it("keeps the settings search surface explicit and hides unrelated config keys", () => {
     expect(entry("translate.engine")?.anchor).toBe("translate");
     expect(entry("download.sceneImageConcurrency")?.visibility).toBe("advanced");
-    expect(entry("download.tagBadgeTypes")).toMatchObject({ anchor: "download", visibility: "public" });
+    expect(entry("download.tagBadgeItems")).toMatchObject({ anchor: "download", visibility: "public" });
     expect(entry("download.nfoIgnoreFields")).toMatchObject({ anchor: "download", visibility: "public" });
     expect(entry("paths.defaultScanExcludeDirs")).toMatchObject({ anchor: "paths", visibility: "public" });
     expect(entry("scrape.r18MetadataLanguage")).toMatchObject({ anchor: "sites", visibility: "hidden" });
@@ -44,7 +44,10 @@ describe("settings editor metadata and filtering", () => {
   it("round-trips registered settings, including scrape order and aggregation paths", () => {
     const flat = flattenConfig({
       download: {
-        tagBadgeTypes: ["subtitle", "leak"],
+        tagBadgeItems: [
+          { condition: "subtitle", corner: "topLeft" },
+          { condition: "leak", corner: "topRight" },
+        ],
         nfoIgnoreFields: ["director"],
       },
       scrape: {
@@ -63,7 +66,10 @@ describe("settings editor metadata and filtering", () => {
     });
 
     expect(flat).toMatchObject({
-      "download.tagBadgeTypes": ["subtitle", "leak"],
+      "download.tagBadgeItems": [
+        { condition: "subtitle", corner: "topLeft" },
+        { condition: "leak", corner: "topRight" },
+      ],
       "download.nfoIgnoreFields": ["director"],
       "scrape.sites": ["javdb"],
       "scrape.filenameIgnoreTokens": ["[7SIS-001]+"],
@@ -72,7 +78,13 @@ describe("settings editor metadata and filtering", () => {
       "aggregation.fieldPriorities.durationSeconds": ["dmm_tv", "avbase"],
     });
     expect(unflattenConfig(flat)).toMatchObject({
-      download: { nfoIgnoreFields: ["director"], tagBadgeTypes: ["subtitle", "leak"] },
+      download: {
+        nfoIgnoreFields: ["director"],
+        tagBadgeItems: [
+          { condition: "subtitle", corner: "topLeft" },
+          { condition: "leak", corner: "topRight" },
+        ],
+      },
       scrape: {
         sites: ["javdb"],
         filenameIgnoreTokens: ["[7SIS-001]+"],
@@ -168,16 +180,12 @@ describe("settings editor metadata and filtering", () => {
       modifiedKeys: new Set<string>(),
     });
 
-    expect(badgeTypeAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain("download.tagBadgeTypes");
+    expect(badgeTypeAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain("download.tagBadgeItems");
     expect(badgeResolutionAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain(
-      "download.tagBadgeTypes",
+      "download.tagBadgeItems",
     );
-    expect(badgePositionAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain(
-      "download.tagBadgePosition",
-    );
-    expect(badgeImageAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain(
-      "download.tagBadgeImageOverrides",
-    );
+    expect(badgePositionAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain("download.tagBadges");
+    expect(badgeImageAliasSearch.visibleEntries.map((candidate) => candidate.key)).toContain("download.tagBadgeLook");
     expect(siteAliasSearch.visibleEntries.map((candidate) => candidate.key)).toEqual(["scrape.sites"]);
   });
 });

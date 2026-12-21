@@ -273,81 +273,39 @@ const fields: Record<FieldKey, FieldText> = {
     description: "Total time allowed to aggregate one movie; must be greater than the per-site timeout.",
     aliases: ["aggregation", "timeout", "global timeout"],
   },
-  "download.tagBadgeTargets": {
-    label: "Target image types",
-    description: "Only newly downloaded or generated images are processed.",
-  },
-  "download.tagBadgeStyle": { label: "Watermark style" },
-  "download.tagBadgeResolutionStyle": {
-    label: "Resolution watermark style",
-    description: "Used for 1080P, 4K and 8K. MDCx uses the ribbon for 1080P.",
-  },
-  "download.tagBadgeLayout": {
-    label: "Layout",
-    description: "Horizontal: arrange at the starting corner. Clockwise/counterclockwise: distribute across corners.",
-  },
-  "download.tagBadgeScale": {
-    label: "Scale divisor",
-    description: "Watermark height = image height / divisor. Crowded layouts shrink to fit.",
-  },
-  "download.tagBadgeOffsetX": {
-    label: "Horizontal margin (px)",
-    description: "Minimum distance from the left and right edges.",
-  },
-  "download.tagBadgeOffsetY": {
-    label: "Vertical margin (px)",
-    description: "Minimum distance from the top and bottom edges.",
-  },
-  "download.tagBadgeGap": { label: "Watermark gap (px)" },
-  "download.tagBadgeDirectory": {
-    label: "Custom watermark directory",
-    description: "Leave empty for the data directory’s watermark folder. On Web, enter a server directory.",
-  },
-  "download.tagBadgePositions.subtitle": { label: "Subtitle position" },
-  "download.tagBadgePositions.censored": { label: "Censored position" },
-  "download.tagBadgePositions.umr": { label: "Cracked position" },
-  "download.tagBadgePositions.leak": { label: "Leaked position" },
-  "download.tagBadgePositions.uncensored": { label: "Uncensored position" },
-  "download.tagBadgePositions.fullHd": { label: "1080P position" },
-  "download.tagBadgePositions.fourK": { label: "4K position" },
-  "download.tagBadgePositions.eightK": { label: "8K position" },
   "download.downloadThumb": { label: "Download landscape thumbnail" },
   "download.downloadPoster": { label: "Download poster" },
   "download.tagBadges": {
-    label: "Enable image watermarks",
+    label: "Poster badges",
     description:
-      "Adds corner badges to the selected image types based on movie tags. Run Re-merge to redraw managed posters after changing tags or badge settings.",
-    aliases: ["badge", "badges", "mark", "corner"],
+      "Add badges to poster corners for the conditions you set. After changing tags or badge settings, maintenance tasks (Re-merge, Refresh in place, Organize locally) redraw badges on existing posters.",
+    aliases: ["badge", "badges", "mark", "corner", "top left", "top right", "bottom left", "bottom right"],
   },
-  "download.tagBadgeTypes": {
-    label: "Badge types",
-    description:
-      "Built-in badge types allowed to render. Unselected types are never drawn on images, even when detected.",
+  "download.tagBadgeLook": {
+    label: "Badge look",
+    aliases: ["arrow", "pill", "tag", "badge images", "custom images", "watermark"],
+  },
+  "download.tagBadgeItems": {
+    label: "Badges",
     aliases: [
-      "badge types",
-      "badge filters",
-      "subtitle",
-      "censored",
-      "umr",
-      "leak",
-      "uncensored",
-      "fullhd",
-      "1080p",
-      "2160p",
-      "4k",
-      "8k",
+      ...["Chinese subtitles", "censored", "UMR", "leak", "uncensored", "1080P", "fullhd", "4K", "2160p", "8K"],
+      ...["low quality", "runtime", "multi-part", "genre", "tag", "VR", "badge text", "badge color"],
     ],
   },
-  "download.tagBadgePosition": {
-    label: "Badge position",
-    description: "Multiple badges are stacked in order in the same corner.",
-    aliases: ["badge position", "corner", "top left", "top right", "bottom left", "bottom right"],
+  "download.tagBadgeSizePercent": {
+    label: "Badge size (%)",
+    description: "Relative to the default size (8% of the poster's short side).",
+    aliases: ["badge size", "badge scale"],
   },
-  "download.tagBadgeImageOverrides": {
-    label: "Custom badge images",
+  "download.tagBadgeOpacity": {
+    label: "Badge opacity (%)",
+    aliases: ["badge opacity", "transparency"],
+  },
+  "download.tagBadgeInsetPercent": {
+    label: "Badge margin (%)",
     description:
-      "When on, matching images from the watermark folder in the user data directory replace built-in badges.",
-    aliases: ["watermark", "badge image", "custom badge", "poster badge image"],
+      "A percentage of the poster's short side. Media servers that round poster corners clip badges placed flush in the corner; a margin keeps them clear.",
+    aliases: ["badge margin", "badge inset", "rounded corners", "offset"],
   },
   "download.downloadFanart": { label: "Download fanart" },
   "download.downloadSceneImages": { label: "Download scene images" },

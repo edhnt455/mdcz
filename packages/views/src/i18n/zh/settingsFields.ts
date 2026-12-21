@@ -205,60 +205,38 @@ export const settingsFields: Messages["settingsFields"] = {
       description: "单部影片整次聚合抓取允许的总超时时间，必须大于单站超时。",
       aliases: ["全局超时"],
     },
-    "download.tagBadgeTargets": {
-      label: "添加水印的图片类型",
-      description: "仅处理本次新下载或生成的图片，保留的已有图片不会重复添加。",
-    },
-    "download.tagBadgeStyle": { label: "水印样式" },
-    "download.tagBadgeResolutionStyle": {
-      label: "分辨率水印样式",
-      description: "用于 1080P、4K、8K。MDCx 的 1080P 使用内建缎带样式。",
-    },
-    "download.tagBadgeLayout": {
-      label: "布局方式",
-      description: "横向排列：在起始角落依次排列；顺时针或逆时针：在四角依次添加。",
-    },
-    "download.tagBadgeScale": {
-      label: "缩放倍率",
-      description: "水印高度 = 图片高度 ÷ 倍率；倍率越大，水印越小。空间不足时自动缩小。",
-    },
-    "download.tagBadgeOffsetX": { label: "横向偏移（像素）", description: "距离图片左右边缘的最小距离。" },
-    "download.tagBadgeOffsetY": { label: "纵向偏移（像素）", description: "距离图片上下边缘的最小距离。" },
-    "download.tagBadgeGap": { label: "水印间距（像素）" },
-    "download.tagBadgeDirectory": {
-      label: "自定义水印目录",
-      description: "留空使用数据目录下的 watermark 文件夹。Web 端填写服务器上的目录。",
-    },
-    "download.tagBadgePositions.subtitle": { label: "字幕固定位置" },
-    "download.tagBadgePositions.censored": { label: "有码固定位置" },
-    "download.tagBadgePositions.umr": { label: "破解固定位置" },
-    "download.tagBadgePositions.leak": { label: "流出固定位置" },
-    "download.tagBadgePositions.uncensored": { label: "无码固定位置" },
-    "download.tagBadgePositions.fullHd": { label: "1080P固定位置" },
-    "download.tagBadgePositions.fourK": { label: "4K固定位置" },
-    "download.tagBadgePositions.eightK": { label: "8K固定位置" },
     "download.downloadThumb": { label: "下载横版缩略图" },
     "download.downloadPoster": { label: "下载海报" },
     "download.tagBadges": {
-      label: "启用图片水印",
+      label: "海报角标",
       description:
-        "根据影片标签为所选类型的图片添加角标。修改标签或角标设置后，可运行「重新合并」重绘由 MDCz 管理的海报。",
-      aliases: ["角标", "标签角标"],
+        "按设定的条件在海报角落添加角标。修改标签或角标设置后，执行维护任务（重新合并、原地更新或本地整理）时会自动重新绘制。",
+      aliases: ["角标", "标签角标", "封面角标", "左上", "右上", "左下", "右下"],
     },
-    "download.tagBadgeTypes": {
-      label: "角标类型",
-      description: "选择允许自动渲染的内建角标类型。未选中的类型即使被识别到，也不会叠加到图片上。",
-      aliases: ["中字", "有码", "破解", "流出", "无码"],
+    "download.tagBadgeLook": {
+      label: "角标外观",
+      aliases: ["箭头", "胶囊", "方签", "角标图片", "自定义图片", "水印"],
     },
-    "download.tagBadgePosition": {
-      label: "角标位置",
-      description: "自动布局的第一个水印位置。",
-      aliases: ["角标位置"],
+    "download.tagBadgeItems": {
+      label: "角标",
+      aliases: [
+        ...["中字", "中文字幕", "有码", "破解", "流出", "无码", "1080P", "4K", "8K", "低画质", "低清"],
+        ...["时长", "长片", "分段", "类别", "标签", "VR", "角标文字", "角标颜色"],
+      ],
     },
-    "download.tagBadgeImageOverrides": {
-      label: "覆盖角标图片",
-      description: "优先使用自定义目录中匹配的图片。没有匹配图片的角标仍使用所选内置样式。",
-      aliases: ["覆盖角标", "角标图片", "水印"],
+    "download.tagBadgeSizePercent": {
+      label: "角标大小 (%)",
+      description: "相对默认大小（海报短边的 8%）的比例。",
+      aliases: ["角标大小", "角标尺寸", "badge size"],
+    },
+    "download.tagBadgeOpacity": {
+      label: "角标不透明度 (%)",
+      aliases: ["角标透明度", "透明度", "opacity"],
+    },
+    "download.tagBadgeInsetPercent": {
+      label: "角标边距 (%)",
+      description: "按海报短边的百分比计算；媒体库圆角海报会遮挡贴边的角标，可用此项避开。",
+      aliases: ["角标边距", "角标偏移", "圆角", "margin"],
     },
     "download.downloadFanart": { label: "下载背景图" },
     "download.downloadSceneImages": { label: "下载剧照" },

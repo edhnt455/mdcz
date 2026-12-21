@@ -18,7 +18,7 @@ export const createSettingsServices = (queryClient: QueryClient): SettingsServic
   testMediaServer: api.mediaServer.test,
   decrementInFlightSaves: useSettingsSavingStore.getState().decrementInFlight,
   ensureWatermarkDirectory: async () => await api.app.ensureWatermarkDirectory(),
-  previewWatermark: async (input) => await api.app.previewWatermark(input),
+  previewPosterBadges: async (input) => (await api.app.previewPosterBadges(input)).imageDataUrl,
   getInFlightSaves: () => useSettingsSavingStore.getState().inFlight,
   incrementInFlightSaves: useSettingsSavingStore.getState().incrementInFlight,
   listCrawlerSites: async () => {

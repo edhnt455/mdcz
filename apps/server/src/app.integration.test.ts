@@ -28,28 +28,28 @@ import { formatSseEvent } from "./taskEvents";
 
 it("renders authenticated watermark previews and rejects invalid settings", async () => {
   const { fastify } = await createTestServer();
-  const input = { settings: defaultConfiguration.download, target: "poster", showAll: false };
-  const request = { method: "POST" as const, url: "/trpc/app.previewWatermark" };
+  const input = defaultConfiguration.download;
+  const request = { method: "POST" as const, url: "/trpc/app.previewPosterBadges" };
   expect((await fastify.inject({ ...request, payload: input })).statusCode).toBe(401);
   const token = await loginAsAdmin(fastify);
   const headers = { authorization: `Bearer ${token}` };
-  for (const [target, width, height] of [
-    ["poster", 400, 600],
-    ["thumb", 640, 360],
-    ["fanart", 640, 360],
-  ] as const) {
-    const response = await fastify.inject({ ...request, headers, payload: { ...input, target, showAll: true } });
+  for (const tagBadgeLook of ["arrow", "pill", "tag", "image"]) {
+    const response = await fastify.inject({ ...request, headers, payload: { ...input, tagBadgeLook } });
     expect(response.statusCode).toBe(200);
     const result = response.json().result.data;
-    expect(result.warnings).toEqual([]);
-    expect(await sharp(Buffer.from(result.dataUrl.split(",")[1], "base64")).metadata()).toMatchObject({
-      width,
-      height,
+    expect(await sharp(Buffer.from(result.imageDataUrl.split(",")[1], "base64")).metadata()).toMatchObject({
+      width: 800,
+      height: 1200,
       format: "png",
     });
   }
-  for (const settings of [{ tagBadgeScale: 0 }, { tagBadgeGap: -1 }, { tagBadgePositions: { subtitle: "center" } }]) {
-    expect((await fastify.inject({ ...request, headers, payload: { ...input, settings } })).statusCode).toBe(400);
+  for (const settings of [
+    { tagBadgeSizePercent: 0 },
+    { tagBadgeOpacity: 101 },
+    { tagBadgeItems: [{ condition: "subtitle", corner: "center" }] },
+    { tagBadgeItems: [{ condition: "rating", corner: "topLeft" }] },
+  ]) {
+    expect((await fastify.inject({ ...request, headers, payload: settings })).statusCode).toBe(400);
   }
 });
 

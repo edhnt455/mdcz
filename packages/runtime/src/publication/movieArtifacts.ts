@@ -1,18 +1,11 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, extname, isAbsolute, relative, resolve } from "node:path";
 import { filesystemPathKey, type MediaRoot, resolveRootRelativePath } from "@mdcz/media-store";
 import { type AssetRef, isRemoteAssetUrl, type RootFileRef } from "@mdcz/shared/mediaRef";
 import { moviePilotResourceIdentity } from "@mdcz/shared/moviePilot";
-import type {
-  BadgeArtworkRecords,
-  CrawlerData,
-  DiscoveredAssets,
-  DownloadedAssets,
-  MaintenanceAssetDecisions,
-} from "@mdcz/shared/types";
+import type { CrawlerData, DiscoveredAssets, DownloadedAssets, MaintenanceAssetDecisions } from "@mdcz/shared/types";
 import { XMLBuilder, XMLParser } from "fast-xml-parser";
-import { badgeBasePath } from "../scrape/badgeArtwork";
 import type { DirectoryInventory } from "../scrape/DirectoryInventory";
 import type { ResolvedPublicationLayout } from "../scrape/FileOrganizer";
 import { getNfoWritePaths } from "../scrape/nfo";
@@ -70,7 +63,6 @@ interface MovieOutputMember {
   layout: Omit<ResolvedPublicationLayout, "sourceVideoPath">;
   assetLayout: PublicationAssetLayout;
   existingAssets?: DiscoveredAssets;
-  existingBadgeRecords?: BadgeArtworkRecords;
   existingNfoPath?: string;
   scrape?: PreparedMovieFile["scrape"];
 }
@@ -78,10 +70,8 @@ interface MovieOutputMember {
 export const MANAGED_MOVIE_ASSET_KINDS = new Set([
   "nfo",
   "poster",
-  "poster-base",
   "fanart",
   "thumb",
-  "thumb-base",
   "trailer",
   "scene",
   "actor",
@@ -336,7 +326,6 @@ export const prepareMovieArtifacts = async (input: {
       const targets: string[] = [];
       for (const [index, sourcePath] of group.paths.entries()) {
         if (!sourcePath) continue;
-        const badgeKind = group.key === "poster" || group.key === "thumb" ? group.key : undefined;
         const mappingKey = `${sourcePath}\0${metadataOutputDir}`;
         let targetPath = assetTargets.get(mappingKey);
         if (!targetPath) {
@@ -360,50 +349,11 @@ export const prepareMovieArtifacts = async (input: {
                       replaced &&
                       replaced !== targetPath &&
                       ownedAssets.has(replaced)
-                    ? [
-                        replaced,
-                        ...(badgeKind && ownedAssets.has(badgeBasePath(replaced)) ? [badgeBasePath(replaced)] : []),
-                      ]
+                    ? [replaced]
                     : undefined,
             });
             publishedTargets.push(target);
             if (stagedName) downloadedTargets.add(targetPath);
-          }
-          if (badgeKind) {
-            const baseSource = badgeBasePath(sourcePath);
-            const baseTarget = badgeBasePath(targetPath);
-            const record = downloaded.badgeRecords?.[badgeKind];
-            const hasStagedBase = Boolean(stagedName && record && record.baseSha256 !== record.sha256);
-            const candidate = stagedName && !hasStagedBase ? baseTarget : baseSource;
-            const previous = file.existingBadgeRecords?.[badgeKind];
-            const knownBase =
-              candidate === badgeBasePath(existing?.[badgeKind] ?? targetPath) &&
-              previous &&
-              previous.sha256 !== previous.baseSha256;
-            const base =
-              hasStagedBase || knownBase || ownedAssets.has(candidate)
-                ? await lstat(candidate).catch((error: NodeJS.ErrnoException) => {
-                    if (error.code === "ENOENT" && !hasStagedBase) return undefined;
-                    throw error;
-                  })
-                : undefined;
-            if (hasStagedBase && !base?.isFile()) throw new Error(`暂存无角标底图无效：${candidate}`);
-            if (base?.isFile()) {
-              const ref = toRef(baseTarget);
-              if (candidate !== baseTarget) {
-                artifacts.push({
-                  sourcePath: candidate,
-                  targetPath: baseTarget,
-                  size: base.size,
-                  consume: hasStagedBase,
-                  removeSourcesAfterCommit: input.relocateExistingArtifacts && !stagedName ? [candidate] : undefined,
-                });
-                publishedTargets.push(ref);
-              }
-              const kind = `${badgeKind}-base`;
-              locationAssets.set(`${kind}\0${baseTarget}`, { type: "local", kind, file: ref });
-              assetTargets.set(`${candidate}\0${metadataOutputDir}`, baseTarget);
-            }
           }
           assetTargets.set(mappingKey, targetPath);
           if (metadataOutputDir === first.layout.metadataDir) mapped.set(sourcePath, targetPath);
@@ -426,7 +376,7 @@ export const prepareMovieArtifacts = async (input: {
   );
   const existingNfoPath = first.existingNfoPath;
   let nfoPath = await input.writeNfo(
-    { ...assets, downloaded: [...downloadedTargets], badgeRecords: downloaded.badgeRecords },
+    { ...assets, downloaded: [...downloadedTargets], posterRecord: downloaded.posterRecord },
     async (targetPath, data) => {
       if (!allowedNfoPaths.has(resolve(targetPath))) throw new Error(`NFO 写入器选择了未声明的输出路径：${targetPath}`);
       const target = toRef(targetPath);

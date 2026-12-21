@@ -1,5 +1,6 @@
 import type { Website } from "./enums";
 import type { AssetRef, RootFileRef } from "./mediaRef";
+import type { NormalizedCropRegion } from "./posterCrop";
 
 export type FileId = string;
 export type GroupId = string;
@@ -97,14 +98,21 @@ export interface FileInfo {
 export type ScrapeResultStatus = "pending" | "processing" | "success" | "failed" | "skipped";
 export type SubtitleTag = "字幕" | "中文字幕";
 
-export const BADGE_ARTWORK_KINDS = ["poster", "thumb"] as const;
-export type BadgeArtworkKind = (typeof BADGE_ARTWORK_KINDS)[number];
-export interface BadgeArtworkRecord {
+export interface PosterRecord {
+  /** Badge ids and look settings, or empty when nothing was drawn. */
   stamp: string;
   sha256: string;
-  baseSha256: string;
+  /** Absent when scraping made the poster, whose rebuild then follows the scrape's rule. */
+  cut?: PosterCut;
 }
-export type BadgeArtworkRecords = Partial<Record<BadgeArtworkKind, BadgeArtworkRecord | null>>;
+
+export interface PosterCut {
+  /** An image URL, or `cover` for the movie's cover. */
+  source: string;
+  /** Always 2:3. */
+  crop: NormalizedCropRegion;
+}
+
 export type PosterRedraw = "redraw" | "kept";
 
 /** Structured record of all files produced by DownloadManager. */
@@ -117,7 +125,7 @@ export interface DownloadedAssets {
   trailer?: string;
   /** Flat list of every asset path created during the current scrape. */
   downloaded: string[];
-  badgeRecords?: BadgeArtworkRecords;
+  posterRecord?: PosterRecord;
 }
 
 export interface ScrapeResult {
@@ -179,7 +187,7 @@ export interface NfoLocalState {
   /** The detail page someone chose for this movie; scrapes and refreshes use it instead of searching by number. */
   sourcePin?: { site: Website; url: string };
   dateAdded?: string;
-  badgeRecords?: BadgeArtworkRecords;
+  posterRecord?: PosterRecord;
   foreignElements?: Record<string, unknown>;
 }
 
