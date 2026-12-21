@@ -85,6 +85,9 @@ import type {
   MediaRootEnsurePathInput,
   MediaRootEnsurePathResponse,
   MediaRootListResponse,
+  MediaServerTestInputDto,
+  MediaServerTestResponse,
+  NetworkCheckCookiesInput,
   NetworkCheckCookiesResponse,
   NfoReadInput,
   NfoReadResponse,
@@ -165,8 +168,9 @@ export interface ServerApiContract {
     listSites(): Promise<CrawlerListSitesResponse>;
     probeSiteConnectivity(input: CrawlerProbeSiteConnectivityInput): Promise<SiteConnectivityProbeResponse>;
   };
+  mediaServer: { test(input: MediaServerTestInputDto): Promise<MediaServerTestResponse> };
   network: {
-    checkCookies(): Promise<NetworkCheckCookiesResponse>;
+    checkCookies(input?: NetworkCheckCookiesInput): Promise<NetworkCheckCookiesResponse>;
   };
   translate: {
     test(input: TranslateTestInputDto): Promise<TranslateTestResponse>;

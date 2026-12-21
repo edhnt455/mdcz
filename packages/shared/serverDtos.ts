@@ -1,4 +1,10 @@
-import { BAIDU_SERVICE_OPTIONS, type Configuration, type DeepPartial, type notificationsSchema } from "./config";
+import {
+  BAIDU_SERVICE_OPTIONS,
+  type Configuration,
+  type DeepPartial,
+  mirrorUrlSchema,
+  type notificationsSchema,
+} from "./config";
 import { directorySourceSchema, directoryTaskScopeSchema } from "./directoryTasks";
 import { TRANSLATION_TARGET_OPTIONS, TranslateEngine, Website } from "./enums";
 import { libraryEditJobSchema } from "./libraryEdit";
@@ -1156,6 +1162,28 @@ export const networkCookieCheckStatusSchema = z.enum([
 ]);
 
 export type NetworkCookieCheckStatus = z.infer<typeof networkCookieCheckStatusSchema>;
+
+export const networkCheckCookiesInputSchema = z
+  .object({
+    javdbUrl: mirrorUrlSchema.removeDefault(),
+    javbusUrl: mirrorUrlSchema.removeDefault(),
+    javdbCookie: z.string(),
+    javbusCookie: z.string(),
+    fantiaCookie: z.string(),
+  })
+  .or(z.strictObject({}))
+  .optional();
+export type NetworkCheckCookiesInput = z.infer<typeof networkCheckCookiesInputSchema>;
+
+export const mediaServerTestInputSchema = z.object({
+  server: z.enum(["emby", "jellyfin"]),
+  url: z.url({ protocol: /^https?$/u }),
+  apiKey: z.string().trim().min(1),
+  userId: z.string().trim(),
+  useProxy: z.boolean(),
+});
+export type MediaServerTestInputDto = z.infer<typeof mediaServerTestInputSchema>;
+export type MediaServerTestResponse = import("./toolTypes").MediaServerConnectionCheckResult;
 
 export const networkCheckCookiesResponseSchema = z.object({
   results: z.array(

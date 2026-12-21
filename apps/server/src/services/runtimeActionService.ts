@@ -1,5 +1,6 @@
 import { dirname, join } from "node:path";
 import { type CrawlerProvider, probeSiteConnectivity } from "@mdcz/runtime/crawler";
+import { checkEmbyConnection, checkJellyfinConnection } from "@mdcz/runtime/mediaserver";
 import { checkConfiguredSiteCookies, type NetworkClient } from "@mdcz/runtime/network";
 import { ensureWatermarkDirectory, ImageWatermarkService } from "@mdcz/runtime/scrape";
 import { testTranslation } from "@mdcz/runtime/translate";
@@ -8,6 +9,9 @@ import type {
   AppEnsureWatermarkDirectoryResponse,
   CrawlerListSitesResponse,
   CrawlerProbeSiteConnectivityInput,
+  MediaServerTestInputDto,
+  MediaServerTestResponse,
+  NetworkCheckCookiesInput,
   NetworkCheckCookiesResponse,
   SiteConnectivityProbeResponse,
   TranslateTestInputDto,
@@ -45,8 +49,17 @@ export class RuntimeActionService {
     return result;
   }
 
-  async checkCookies(): Promise<NetworkCheckCookiesResponse> {
-    return await checkConfiguredSiteCookies(await this.config.get(), this.networkClient);
+  async testMediaServer({ server, ...connection }: MediaServerTestInputDto): Promise<MediaServerTestResponse> {
+    const saved = await this.config.get();
+    const config = { ...saved, [server]: { ...saved[server], ...connection } };
+    return server === "emby"
+      ? checkEmbyConnection(this.networkClient, config)
+      : checkJellyfinConnection(this.networkClient, config);
+  }
+
+  async checkCookies(input?: NetworkCheckCookiesInput): Promise<NetworkCheckCookiesResponse> {
+    const saved = await this.config.get();
+    return checkConfiguredSiteCookies({ ...saved, network: { ...saved.network, ...input } }, this.networkClient);
   }
 
   async testTranslation(input: TranslateTestInputDto): Promise<TranslateTestResponse> {

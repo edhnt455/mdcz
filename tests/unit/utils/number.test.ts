@@ -10,6 +10,20 @@ import { describe, expect, it } from "vitest";
 describe("extractNumber", () => {
   it("preserves explicit hyphenated catalog codes before bare part stripping", () => {
     const cases = [
+      { input: "getchu-4040000", expected: "GETCHU-4040000" },
+      { input: "getchu_123456", expected: "GETCHU-123456" },
+      { input: "getchu4040000", expected: "GETCHU-4040000" },
+      { input: "dlgetchu-4040000", expected: "GETCHU-4040000" },
+      { input: "dl_getchu-4040000", expected: "GETCHU-4040000" },
+      { input: "item4041234", expected: "GETCHU-4041234" },
+      { input: "[DL.Getchu][Circle] Title (item4041234)", expected: "GETCHU-4041234" },
+      { input: "[PNME-330][Getchu-4070490] title", expected: "GETCHU-4070490" },
+      { input: "[SHC-094][Getchu-item4056783] title", expected: "GETCHU-4056783" },
+      { input: "[getchu][Circle] SNSDE-044", expected: "SNSDE-044" },
+      { input: "ITEM-123", expected: "ITEM-123" },
+      { input: "[A2024_001A] getchu-4061009-C", expected: "GETCHU-4061009" },
+      { input: "XGETCHU-4040000", expected: "XGETCHU-4040000" },
+      { input: "新作.1080P.24.05.01.100524_001", expected: "100524_001" },
       { input: "MFC-2001", expected: "MFC-2001" },
       { input: "AFC-2001", expected: "AFC-2001" },
       { input: "CHS-123", expected: "CHS-123" },
@@ -87,6 +101,14 @@ describe("parseFileInfo", () => {
     const filePath = "/tmp/[7SiS-001]+ ABF-252-CD2.mkv";
 
     expect(parseFileInfo("ABC-123-DISC2.mp4").part).toEqual({ number: 2, suffix: "-DISC2" });
+    for (const [typed, expected] of [
+      ["Getchu-item4056783", "GETCHU-4056783"],
+      ["item4041234", "GETCHU-4041234"],
+      ["FC2-PPV 1234567", "FC2-1234567"],
+      ["FC2PPV_1234567", "FC2-1234567"],
+    ] as const) {
+      expect(parseFileInfo(filePath, [], { "7sis": typed }).number).toBe(expected);
+    }
     const second = parseFileInfo("ABC-123-2.mp4");
     expect(withPartFromRun(second, ["ABC-123-2"]).part).toBeUndefined();
     expect(withPartFromRun(second, ["ABC-123-1", "ABC-123-2"]).part?.number).toBe(2);

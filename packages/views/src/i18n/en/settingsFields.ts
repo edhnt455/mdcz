@@ -107,6 +107,8 @@ const fields: Record<FieldKey, FieldText> = {
       "R18.dev",
       "AVWikiDB",
       "JAV Mania",
+      "DL Getchu",
+      "Getchu",
     ],
   },
   "scrape.siteOrder": { label: "Site position" },

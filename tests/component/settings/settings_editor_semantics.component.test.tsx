@@ -98,6 +98,7 @@ test("edits actor aliases with validation and saves the complete mapping", async
 });
 
 const baseSettingsServices = {
+  testMediaServer: vi.fn(async () => ({ success: true, steps: [] })),
   checkCookies: vi.fn(async () => ({ results: [] })),
   decrementInFlightSaves: vi.fn(),
   previewWatermark: vi.fn(async () => ({ dataUrl: "data:image/png;base64,", warnings: [] })),
@@ -336,6 +337,21 @@ test("ordered fields support grouped site controls and save actor source priorit
   await screen.unmount();
 
   const settings = await render(<SettingsSurfaceHarness initialSection="mediaServer" />);
+  const check = settings.getByRole("button", { name: "连接诊断" }).first();
+  await expect.element(check).toBeDisabled();
+  const url = settings.container.querySelector('input[name="jellyfin.url"]');
+  const apiKey = settings.container.querySelector('input[name="jellyfin.apiKey"]');
+  if (!url || !apiKey) throw new Error("Missing Jellyfin fields");
+  await page.elementLocator(url).fill("https://example.test");
+  await page.elementLocator(apiKey).fill("draft");
+  await check.click();
+  expect(baseSettingsServices.testMediaServer).toHaveBeenCalledWith({
+    server: "jellyfin",
+    url: "https://example.test",
+    apiKey: "draft",
+    userId: "",
+    useProxy: false,
+  });
   const local = settings.getByRole("checkbox", { name: "本地", exact: true });
   await expect.element(local).toBeChecked();
   await expect.element(settings.getByText("4", { exact: true })).toBeVisible();
@@ -629,6 +645,17 @@ test("settings sections expose public labels and the library template notice", a
   await expect.element(sites.getByRole("heading", { name: "站点", exact: true })).toBeVisible();
   await expect.element(sites.getByRole("link", { name: "https://javdb.com", exact: true })).toBeVisible();
   await expect.element(sites.getByText("JavDB Cookie")).toBeVisible();
+  const cookie = sites.container.querySelector('textarea[name="network.javdbCookie"]');
+  if (!cookie) throw new Error("Missing JavDB cookie field");
+  await page.elementLocator(cookie).fill("session=draft");
+  await sites.getByRole("button", { name: "验证 Cookie" }).first().click();
+  expect(baseSettingsServices.checkCookies).toHaveBeenCalledWith({
+    javdbCookie: "session=draft",
+    javbusCookie: "",
+    fantiaCookie: "",
+    javdbUrl: "",
+    javbusUrl: "",
+  });
   expect(sites.container.querySelector('a[href="https://s1s1s1.com"]')).toBeNull();
 
   const translate = await render(

@@ -43,7 +43,7 @@ export const settingsFields: Messages["settingsFields"] = {
     "scrape.sites": {
       label: "站点顺序",
       description: "勾选要使用的刮削站点，上下移动调整优先级。未勾选的站点保留位置，刮削时跳过。",
-      aliases: ["网站优先级", "站点优先级", "排序"],
+      aliases: ["网站优先级", "站点优先级", "排序", "DL Getchu", "Getchu"],
     },
     "scrape.siteOrder": { label: "站点位置" },
     "scrape.autoResolveDuplicates": {

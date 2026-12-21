@@ -170,8 +170,9 @@ export const api: ServerApiContract = {
     listSites: () => trpcQuery("crawler.listSites"),
     probeSiteConnectivity: (input) => trpcMutation("crawler.probeSiteConnectivity", input),
   },
+  mediaServer: { test: (input) => trpcMutation("mediaServer.test", input) },
   network: {
-    checkCookies: () => trpcMutation("network.checkCookies"),
+    checkCookies: (input) => trpcMutation("network.checkCookies", input),
   },
   translate: {
     test: (input) => trpcMutation("translate.test", input),

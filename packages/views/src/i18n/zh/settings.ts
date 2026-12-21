@@ -329,6 +329,7 @@ export const settings: Messages["settings"] = {
       sokmil: "偏写真/gravure 和特定配信内容补充；不建议作为通用主来源。",
       kingdom: "Kingdom 体系官网，适合 Empress、Princess、Queen、Kingdom、bambini 等特定作品，通用性较低。",
       fantia: "Fantia 官方站点，适合 Fantia 编号作品，通用性较低。",
+      dlgetchu: "DL Getchu 官方商品页，按 GETCHU 番号查询同人视频。",
     },
     enabledSummary: (enabled, total) => `已启用 ${enabled}/${total}`,
     r18Language: "R18.dev 元数据语言",

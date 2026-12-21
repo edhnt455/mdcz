@@ -20,6 +20,26 @@ describe("sidecar inventory", () => {
   it("shares discovery listings across member layouts without binding partless subtitles to parts", async () => {
     const directory = await fs.mkdtemp(join(tmpdir(), "mdcz-sidecars-"));
     tempDirs.push(directory);
+    const languages = join(directory, "languages");
+    await fs.mkdir(languages);
+    const cases = [
+      ["ABC-001", [".srt"], { isSubtitled: true, subtitleTag: "字幕" }],
+      ["ABC-002", [".chs.ass"], { isSubtitled: true, subtitleTag: "中文字幕" }],
+      ["ABC-003", [".en.srt"], { isSubtitled: false, subtitleTag: undefined }],
+      ["ABC-004", [".eng.srt", ".zh.srt"], { isSubtitled: true, subtitleTag: "中文字幕" }],
+      ["ABC-005", [".cht.en.srt"], { isSubtitled: true, subtitleTag: "中文字幕" }],
+      ["ABC-006", [".chi.jpn.ass"], { isSubtitled: true, subtitleTag: "中文字幕" }],
+    ] as const;
+    for (const [number, suffixes] of cases)
+      for (const name of [`${number}.mp4`, ...suffixes.map((suffix) => `${number}${suffix}`)])
+        await fs.writeFile(join(languages, name), "");
+    const inventory = new DirectoryInventory();
+    for (const [number, suffixes, expected] of cases) {
+      const result = await resolveFileInfoWithSubtitles(join(languages, `${number}.mp4`), { inventory });
+      expect(result.fileInfo, number).toMatchObject(expected);
+      expect(result.subtitleSidecars).toHaveLength(suffixes.length);
+    }
+
     const videos = ["FC2-1234567-cd1.mp4", "FC2-1234567-cd2.mp4"].map((name) => join(directory, name));
     for (const path of [
       ...videos,
@@ -33,7 +53,6 @@ describe("sidecar inventory", () => {
     const xml = "<movie><title>Local title</title><num>FC2-1234567</num></movie>";
     await fs.writeFile(nfoPath, xml);
     const entries = await fs.readdir(directory, { withFileTypes: true });
-    const inventory = new DirectoryInventory();
     inventory.observeDirectory(directory, directory, entries);
     const listing = vi.spyOn(fs, "readdir");
     const stats = vi.spyOn(fs, "stat");

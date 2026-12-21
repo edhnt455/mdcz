@@ -414,6 +414,7 @@ function CookieValidateButton({ fieldKey }: { fieldKey: FieldKey }) {
   const t = useT();
   const services = useSettingsServices();
   const [checking, setChecking] = useState(false);
+  const { getValues } = useFormContext();
   const siteName = fieldKey.includes("javdb")
     ? "JavDB"
     : fieldKey.includes("javbus")
@@ -425,7 +426,13 @@ function CookieValidateButton({ fieldKey }: { fieldKey: FieldKey }) {
   const handleCheck = async () => {
     setChecking(true);
     try {
-      const response = await services.checkCookies();
+      const response = await services.checkCookies({
+        javdbUrl: getValues("network.javdbUrl"),
+        javbusUrl: getValues("network.javbusUrl"),
+        javdbCookie: getValues("network.javdbCookie"),
+        javbusCookie: getValues("network.javbusCookie"),
+        fantiaCookie: getValues("network.fantiaCookie"),
+      });
       const entry = response.results.find((r) => r.site === siteName);
       if (!entry) {
         toast.error(t.configForm.cookieCheckFailed(siteName, t.configForm.cookieCheckNoResult));

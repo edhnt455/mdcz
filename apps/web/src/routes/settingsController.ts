@@ -14,7 +14,8 @@ import { CURRENT_CONFIG_QUERY_KEY } from "../hooks/configQueries";
 import { queryKeys } from "../lib/queryKeys";
 
 export const createSettingsServices = (queryClient: QueryClient): SettingsServices => ({
-  checkCookies: async () => await api.network.checkCookies(),
+  checkCookies: api.network.checkCookies,
+  testMediaServer: api.mediaServer.test,
   decrementInFlightSaves: useSettingsSavingStore.getState().decrementInFlight,
   ensureWatermarkDirectory: async () => await api.app.ensureWatermarkDirectory(),
   previewWatermark: async (input) => await api.app.previewWatermark(input),

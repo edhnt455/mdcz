@@ -24,9 +24,6 @@ const SHORT_TOKEN_PATTERNS = [
   "4K",
   "4KS",
   "8K",
-  "2160P",
-  "1080P",
-  "720P",
   "FHD",
   "HD",
   "SD",
@@ -44,7 +41,7 @@ const COMMON_DOMAIN_PATTERN =
   /(?:^|[-_.\s[@])(?:WWW\.)?[A-Z0-9_-]+\.(?:COM|NET|ORG|LA|CC|ME|XYZ|TOP|VIP|TV)(?=$|[-_.\s@\]])\]?@?/giu;
 // A tag can also be a catalog prefix, as in SD-123.
 const SHORT_TOKEN_PATTERN = new RegExp(
-  String.raw`(?:^|[-_.\s\[@])(?:${SHORT_TOKEN_PATTERNS.join("|")})(?![-_.\s]+\d{2})(?:\]|(?=$|[-_.\s@\[]))`,
+  String.raw`(?:^|[-_.\s\[@])(?:(?:2160|1080|720)P|(?:${SHORT_TOKEN_PATTERNS.join("|")})(?![-_.\s]+\d{2}))(?:\]|(?=$|[-_.\s@\[]))`,
   "giu",
 );
 
@@ -63,6 +60,16 @@ const stripTrailingTokens = (value: string, options: { stripBarePart: boolean })
   }
 };
 
+const STUDIO_PREFIX_ALIASES: readonly (readonly [RegExp, string])[] = [
+  [/FC2[-_ ]?PPV[-_\s]?(?=\d)/giu, "FC2-"],
+  [/GACHIPPV/giu, "GACHI"],
+  [/KIN8(?:TENGOKU)?[-_\s]?(?=\d)/giu, "KIN8-"],
+  [/(?<![A-Z\d])(?:(?:DL[-_.\s]?)?GETCHU[-_.\s]*(?:ITEM[-_.\s]*)?|ITEM(?=\d{6,8}(?!\d)))(?=\d)/giu, "GETCHU-"],
+];
+
+const normalizeStudioPrefix = (value: string): string =>
+  STUDIO_PREFIX_ALIASES.reduce((text, [pattern, replacement]) => text.replace(pattern, replacement), value);
+
 const normalizeName = (rawName: string, escapeStrings: string[] = [], options: { stripBarePart: boolean }): string => {
   let normalized = rawName.normalize("NFC").toUpperCase();
 
@@ -73,10 +80,7 @@ const normalizeName = (rawName: string, escapeStrings: string[] = [], options: {
     normalized = normalized.replaceAll(token.toUpperCase(), "");
   }
 
-  normalized = normalized
-    .replace(SHORT_TOKEN_PATTERN, "-")
-    .replace(/FC2[-_ ]?PPV/giu, "FC2-")
-    .replace(/GACHIPPV/giu, "GACHI")
+  normalized = normalizeStudioPrefix(normalized.replace(SHORT_TOKEN_PATTERN, "-"))
     .replace(/--+/gu, "-")
     .replace(/\d{4}[-_.]\d{1,2}[-_.]\d{1,2}/gu, "")
     .replace(/[-[]\d{2}[-_.]\d{2}[-_.]\d{2}\]?/gu, "")
@@ -132,7 +136,6 @@ const formatFirstCapture = (prefix: string): NonNullable<NumberExtractionRule["f
 
 // Caribbeancompr is a separate studio that shares Caribbeancom's prefix. Surnames end or start with "mura"
 // (`Nakamura`, `Murakami`), so that tag alone must not touch other letters.
-const KIN8_TAG = /KIN8(?:TENGOKU)?[-_\s]?(?=\d)/giu;
 const DATE_SEQUENCE_STUDIO =
   "(?<studio>1PON(?:DO)?|10MU(?:SUME)?|CARIB(?:BEANCOM)?(?:PR)?|PACO(?:PACOMAMA)?|MURAMURA|(?<![A-Z])MURA(?![A-Z]))";
 const DATE_SEQUENCE = String.raw`(?<date>\d{6})[-_](?<sequence>\d{2,4})`;
@@ -170,12 +173,13 @@ export const readTaggedDateSequence = (text: string): { studio: string; label: s
 export const normalizeTypedNumber = (number: string): string => {
   const typed = number.trim().toUpperCase();
   const tagged = readTaggedDateSequence(typed);
-  return tagged ? `${tagged.studio}-${tagged.label}` : typed.replace(KIN8_TAG, "KIN8-");
+  return tagged ? `${tagged.studio}-${tagged.label}` : normalizeNumber(normalizeStudioPrefix(typed));
 };
 
 const ORDERED_NUMBER_EXTRACTION_RULES: NumberExtractionRule[] = [
   { pattern: /(FC2-\d{5,})/iu },
   { pattern: /(FC2\d{5,})/iu },
+  { pattern: /(?<![A-Z\d])(GETCHU-\d{4,})(?!\d)/iu },
   { pattern: /(HEYZO-\d{3,})/iu },
   { pattern: /(HEYZO\d{3,})/iu },
   { pattern: /(TH101-\d{3,}-\d{5,})/iu },
@@ -194,6 +198,7 @@ const ORDERED_NUMBER_EXTRACTION_RULES: NumberExtractionRule[] = [
   { pattern: /((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,}-\d{2,}[A-Z]?)/iu },
   { pattern: /(?:^|[^A-Z0-9])(N\d{4})(?![A-Z0-9])/iu },
   { pattern: /([A-Z]+-[A-Z]\d+)/iu },
+  { pattern: /(?<!\d)(\d{6}-\d{2,3})(?!\d)/u },
   { pattern: /(\d{2,}[-_]\d{2,})/iu },
   { pattern: /(\d{3,}-[A-Z]{3,})/iu },
   { pattern: /H_\d{3,}([A-Z]{2,})(\d{2,})/iu, format: joinFirstTwoCaptures },
@@ -212,7 +217,7 @@ export const extractNumber = (
     return `${taggedDateSequence.studio}-${taggedDateSequence.label}`;
   }
 
-  const normalized = normalizeRawName(cleanedName.replace(KIN8_TAG, "KIN8-"), escapeStrings);
+  const normalized = normalizeRawName(cleanedName, escapeStrings);
   const rule = ORDERED_NUMBER_EXTRACTION_RULES.find(({ pattern }) => pattern.test(normalized));
   const match = rule ? normalized.match(rule.pattern) : null;
   // A name no rule matches has no number; returning the whole name would become a pseudo-number that queries every
@@ -377,10 +382,11 @@ export const parseFileInfo = (
   const leakMatch = normalizedPath.search(filenameKeywordPattern(keywords.leakKeywords)) >= 0;
   const resolutionMatch = RESOLUTION_PATTERNS.map((pattern) => normalizedUpper.match(pattern)).find(Boolean);
   const tokens = [...escapeStrings];
+  const explicitNumber = numberOverride ?? mapped;
   const number =
-    numberOverride?.trim().toUpperCase() ??
-    mapped?.trim().toUpperCase() ??
-    extractNumber(normalizedStem, tokens, keywords);
+    explicitNumber === undefined
+      ? extractNumber(normalizedStem, tokens, keywords)
+      : normalizeTypedNumber(explicitNumber);
   const cleanedStem = stripFilenameKeywords(normalizedStem, keywords);
   const part =
     detectNamedPart(cleanedStem, number) ??

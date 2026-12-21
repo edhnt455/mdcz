@@ -50,6 +50,8 @@ import {
   maintenanceStartInputSchema,
   maintenanceUpdateDraftInputSchema,
   mediaRootEnsurePathInputSchema,
+  mediaServerTestInputSchema,
+  networkCheckCookiesInputSchema,
   nfoReadInputSchema,
   nfoWriteInputSchema,
   personSyncStartInputSchema,
@@ -118,8 +120,15 @@ export const appRouter = t.router({
       .input(crawlerProbeSiteConnectivityInputSchema)
       .mutation(async ({ ctx, input }) => await ctx.services.runtimeActions.probeSiteConnectivity(input)),
   }),
+  mediaServer: t.router({
+    test: protectedProcedure
+      .input(mediaServerTestInputSchema)
+      .mutation(({ ctx, input }) => ctx.services.runtimeActions.testMediaServer(input)),
+  }),
   network: t.router({
-    checkCookies: protectedProcedure.mutation(async ({ ctx }) => await ctx.services.runtimeActions.checkCookies()),
+    checkCookies: protectedProcedure
+      .input(networkCheckCookiesInputSchema)
+      .mutation(({ ctx, input }) => ctx.services.runtimeActions.checkCookies(input)),
   }),
   translate: t.router({
     test: protectedProcedure

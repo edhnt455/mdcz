@@ -5,6 +5,9 @@ import type { ServerApiContract } from "@mdcz/shared/serverApi";
 import type {
   ApiKeyDto,
   IntegrationStatusResponse,
+  MediaServerTestInputDto,
+  MediaServerTestResponse,
+  NetworkCheckCookiesInput,
   NetworkCheckCookiesResponse,
   SiteConnectivityProbeResponse,
   TranslateTestInputDto,
@@ -61,7 +64,8 @@ export interface SettingsServices {
   embyDeletion?: ServerApiContract["embyDeletion"] & { origin: string };
   suggestDirectoryPath?: (path: string) => Promise<PathAutocompleteResult>;
   watermarkDirectoryActionLabel?: string;
-  checkCookies: () => Promise<NetworkCheckCookiesResponse>;
+  testMediaServer: (input: MediaServerTestInputDto) => Promise<MediaServerTestResponse>;
+  checkCookies: (input: NetworkCheckCookiesInput) => Promise<NetworkCheckCookiesResponse>;
   ensureWatermarkDirectory: () => Promise<SettingsWatermarkDirectoryInfo>;
   previewWatermark: (input: WatermarkPreviewInput) => Promise<WatermarkPreviewResult>;
   getInFlightSaves: () => number;

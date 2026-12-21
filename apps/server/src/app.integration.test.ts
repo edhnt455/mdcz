@@ -85,6 +85,7 @@ const createFakeRuntimeActions = (): RuntimeActionService =>
       status: 200,
       resolvedUrl: "https://javdb.com/",
     }),
+    testMediaServer: async () => ({ success: true, steps: [] }),
     checkCookies: async () => ({
       results: [
         { site: "JavDB", valid: true, status: "ready_with_cookie" as const },
@@ -99,7 +100,12 @@ const createFakeRuntimeActions = (): RuntimeActionService =>
       input.llmModelName ? { status: "ok" as const, sample: input.llmModelName } : { status: "missing_model" as const },
   }) satisfies Pick<
     RuntimeActionService,
-    "ensureWatermarkDirectory" | "listCrawlerSites" | "probeSiteConnectivity" | "checkCookies" | "testTranslation"
+    | "ensureWatermarkDirectory"
+    | "listCrawlerSites"
+    | "probeSiteConnectivity"
+    | "testMediaServer"
+    | "checkCookies"
+    | "testTranslation"
   > as unknown as RuntimeActionService;
 
 const startWebhookServer = async (): Promise<{
@@ -617,11 +623,21 @@ describe("buildServer composition integration", () => {
       headers: { authorization: `Bearer ${token}` },
       payload: { site: Website.JAVDB },
     });
+    for (const server of ["emby", "jellyfin"]) {
+      const response = await fastify.inject({
+        method: "POST",
+        url: "/trpc/mediaServer.test",
+        headers: { authorization: `Bearer ${token}` },
+        payload: { server, url: "https://example.test", apiKey: "draft", userId: "", useProxy: false },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().result.data.success).toBe(true);
+    }
     const cookiesResponse = await fastify.inject({
       method: "POST",
       url: "/trpc/network.checkCookies",
       headers: { authorization: `Bearer ${token}` },
-      payload: {},
+      payload: { javdbCookie: "session=draft", javbusCookie: "", fantiaCookie: "", javdbUrl: "", javbusUrl: "" },
     });
     const llmResponse = await fastify.inject({
       method: "POST",

@@ -40,6 +40,7 @@ const DEFAULT_SITES: Website[] = [
   Website.HEYZO,
   Website.R18_DEV,
   Website.JAVMANIA,
+  Website.DLGETCHU,
 ];
 
 /** Stable catalog order. Sites missing from a saved list are appended in this order. */
@@ -72,6 +73,7 @@ export const SCRAPE_SITE_CATALOG = [
   Website.SOKMIL,
   Website.KINGDOM,
   Website.FANTIA,
+  Website.DLGETCHU,
 ] as const satisfies readonly Website[];
 
 type Assert<_T extends true> = true;
@@ -693,6 +695,7 @@ export const SITE_HOMEPAGE_URLS = {
   [Website.DMM]: "https://www.dmm.co.jp/",
   [Website.DMM_TV]: "https://video.dmm.co.jp/",
   [Website.FALENO]: "https://faleno.jp",
+  [Website.DLGETCHU]: "https://dl.getchu.com",
   [Website.FANTIA]: "https://fantia.jp",
   [Website.FC2]: "https://adult.contents.fc2.com",
   [Website.FC2CMADB]: "https://fc2cmadb.com",

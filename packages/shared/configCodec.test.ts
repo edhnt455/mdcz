@@ -236,7 +236,7 @@ describe("configuration codec", () => {
     expect(legacy.scrape.siteOrder).toEqual(
       normalizeScrapeSiteLists([Website.JAVDB, Website.JAVBUS], undefined).siteOrder,
     );
-    expect(legacy.scrape.siteOrder.at(-1)).toBe(Website.FANTIA);
+    expect(legacy.scrape.siteOrder.slice(-2)).toEqual([Website.FANTIA, Website.DLGETCHU]);
 
     const parked = parseConfigurationContent(
       '[scrape]\nsites = ["javbus"]\nsiteOrder = ["javdb", "javbus", "dmm"]\n',

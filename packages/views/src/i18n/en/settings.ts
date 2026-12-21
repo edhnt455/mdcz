@@ -365,6 +365,7 @@ export const settings = {
       [Website.KINGDOM]:
         "Official Kingdom group site, good for specific titles from Empress, Princess, Queen, Kingdom, bambini, etc.; low general coverage.",
       [Website.FANTIA]: "Official Fantia site, good for Fantia codes; low general coverage.",
+      [Website.DLGETCHU]: "DL Getchu product pages for GETCHU codes.",
     } satisfies Record<Website, string>,
     enabledSummary: (enabled: number, total: number) => `Enabled ${enabled}/${total}`,
     r18Language: "R18.dev metadata language",
