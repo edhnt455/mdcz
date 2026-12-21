@@ -28,6 +28,7 @@ import {
   cancelCandidatesInputSchema,
   configImportInputSchema,
   configPathInputSchema,
+  configProfileCreateInputSchema,
   configProfileImportInputSchema,
   configProfileNameInputSchema,
   configUpdateInputSchema,
@@ -159,8 +160,11 @@ export const appRouter = t.router({
     profiles: t.router({
       list: protectedProcedure.query(async ({ ctx }) => await ctx.services.config.listProfiles()),
       create: protectedProcedure
-        .input(configProfileNameInputSchema)
-        .mutation(async ({ ctx, input }) => await ctx.services.config.createProfile(input.name)),
+        .input(configProfileCreateInputSchema)
+        .mutation(
+          async ({ ctx, input }) =>
+            await ctx.services.config.createProfile(input.name, { copyFromActive: input.copyFromActive }),
+        ),
       switch: protectedProcedure
         .input(configProfileNameInputSchema)
         .mutation(async ({ ctx, input }) => await ctx.services.config.switchProfile(input.name)),

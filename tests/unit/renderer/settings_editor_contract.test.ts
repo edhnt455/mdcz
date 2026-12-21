@@ -16,7 +16,7 @@ function entry(key: string) {
 describe("settings editor metadata and filtering", () => {
   it("keeps the settings search surface explicit and hides unrelated config keys", () => {
     expect(entry("translate.engine")?.anchor).toBe("translate");
-    expect(entry("download.sceneImageConcurrency")?.visibility).toBe("advanced");
+    expect(entry("aggregation.maxParallelCrawlers")?.visibility).toBe("advanced");
     expect(entry("download.tagBadgeItems")).toMatchObject({ anchor: "download", visibility: "public" });
     expect(entry("download.nfoIgnoreFields")).toMatchObject({ anchor: "download", visibility: "public" });
     expect(entry("paths.defaultScanExcludeDirs")).toMatchObject({ anchor: "paths", visibility: "public" });
@@ -98,17 +98,17 @@ describe("settings editor metadata and filtering", () => {
   it("applies PRD visibility rules for normal, advanced, modified, group, and deep-link browsing", () => {
     const normal = buildSettingsBrowseState({ query: "", showAdvanced: false, modifiedKeys: new Set<string>() });
     expect(normal.visibleKeySet.has("paths.actorPhotoFolder")).toBe(true);
-    expect(normal.visibleKeySet.has("download.sceneImageConcurrency")).toBe(false);
+    expect(normal.visibleKeySet.has("aggregation.maxParallelCrawlers")).toBe(false);
     expect(normal.visibleKeySet.has("jellyfin.url")).toBe(true);
 
     const advanced = buildSettingsBrowseState({ query: "", showAdvanced: true, modifiedKeys: new Set<string>() });
-    expect(advanced.visibleKeySet.has("download.sceneImageConcurrency")).toBe(true);
-    expect(advanced.visibleAdvancedAnchorSet.has("download")).toBe(true);
+    expect(advanced.visibleKeySet.has("aggregation.maxParallelCrawlers")).toBe(true);
+    expect(advanced.visibleAdvancedAnchorSet.has("scrape")).toBe(true);
 
     const modified = buildSettingsBrowseState({
       query: "@modified",
       showAdvanced: false,
-      modifiedKeys: new Set(["download.sceneImageConcurrency", "paths.actorPhotoFolder"]),
+      modifiedKeys: new Set(["aggregation.maxParallelCrawlers", "paths.actorPhotoFolder"]),
     });
     expect(modified.visibleEntries.map((candidate) => candidate.key)).toEqual(["paths.actorPhotoFolder"]);
 
@@ -137,19 +137,19 @@ describe("settings editor metadata and filtering", () => {
     expect(hiddenLlmField.visibleEntries.map((candidate) => candidate.key)).toEqual(["translate.llmModelName"]);
 
     const hiddenAdvancedField = buildSettingsBrowseState({
-      query: "剧照下载并发",
+      query: "聚合并行站点数",
       showAdvanced: false,
-      modifiedKeys: new Set(["download.sceneImageConcurrency"]),
+      modifiedKeys: new Set(["aggregation.maxParallelCrawlers"]),
     });
     expect(hiddenAdvancedField.visibleEntries).toEqual([]);
 
     const visibleAdvancedField = buildSettingsBrowseState({
-      query: "剧照下载并发",
+      query: "聚合并行站点数",
       showAdvanced: true,
-      modifiedKeys: new Set(["download.sceneImageConcurrency"]),
+      modifiedKeys: new Set(["aggregation.maxParallelCrawlers"]),
     });
     expect(visibleAdvancedField.visibleEntries.map((candidate) => candidate.key)).toEqual([
-      "download.sceneImageConcurrency",
+      "aggregation.maxParallelCrawlers",
     ]);
   });
 

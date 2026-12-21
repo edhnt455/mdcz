@@ -531,6 +531,17 @@ describe("buildServer composition integration", () => {
       libraryId: firstLibrary.libraryId,
     });
 
+    const copied = await fastify.inject({
+      method: "POST",
+      url: "/trpc/config.profiles.create",
+      headers: { authorization: `Bearer ${token}` },
+      payload: { name: "clone", copyFromActive: true },
+    });
+    expect(copied.statusCode).toBe(200);
+    expect((await services.config.switchProfile("clone")).libraries).toEqual(persisted.libraries);
+    await expect(services.config.deleteProfile("clone")).rejects.toThrow("不能删除当前使用的档案");
+    await services.config.switchProfile("default");
+    await services.config.deleteProfile("clone");
     await services.config.createProfile("empty");
     await services.config.switchProfile("empty");
     expect(await services.libraries.list()).toEqual([]);

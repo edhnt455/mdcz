@@ -241,11 +241,6 @@ export const settingsFields: Messages["settingsFields"] = {
     "download.downloadFanart": { label: "下载背景图" },
     "download.downloadSceneImages": { label: "下载剧照" },
     "download.downloadTrailer": { label: "下载预告片" },
-    "download.sceneImageConcurrency": {
-      label: "剧照下载并发",
-      description: "仅影响剧照下载任务的并发请求数；关闭“下载剧照”时此设置不会生效。",
-      aliases: ["剧照并发"],
-    },
     "download.generateNfo": { label: "生成 NFO" },
     "download.nfoNaming": { label: "NFO 文件命名" },
     "download.nfoIgnoreFields": {

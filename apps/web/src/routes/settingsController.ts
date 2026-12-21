@@ -88,7 +88,7 @@ export const createSettingsServices = (queryClient: QueryClient): SettingsServic
 
 export const createProfileActions = (queryClient: QueryClient): SettingsProfileActions => ({
   reset: async () => await api.config.reset(),
-  create: async (name) => await api.config.profiles.create({ name }),
+  create: async (name, options) => await api.config.profiles.create({ name, ...options }),
   switch: async (name) => await api.config.profiles.switch({ name }),
   delete: async (name) => await api.config.profiles.delete({ name }),
   export: async (name) => {

@@ -46,6 +46,7 @@ import type {
   AuthSessionDto,
   ConfigImportInput,
   ConfigPathInput,
+  ConfigProfileCreateInput,
   ConfigProfileExportResponse,
   ConfigProfileImportInput,
   ConfigProfileImportResponse,
@@ -188,7 +189,7 @@ export interface ServerApiContract {
     update(input: ConfigUpdateInput): Promise<Configuration>;
     profiles: {
       list(): Promise<ConfigProfileListResponse>;
-      create(input: ConfigProfileNameInput): Promise<ConfigProfileNameResponse>;
+      create(input: ConfigProfileCreateInput): Promise<ConfigProfileNameResponse>;
       switch(input: ConfigProfileNameInput): Promise<Configuration>;
       delete(input: ConfigProfileNameInput): Promise<ConfigProfileNameResponse>;
       export(input: ConfigProfileNameInput): Promise<ConfigProfileExportResponse>;

@@ -25,9 +25,10 @@ interface SettingsEditorProps {
   profiles: string[];
   activeProfile: string | null;
   profileLoading?: boolean;
+  profileBusy?: boolean;
   onSwitchProfile: (name: string) => void;
   onCreateProfile: () => void;
-  onDeleteProfile: () => void;
+  onDeleteProfile: (name: string) => void;
   onResetConfig: () => void;
   onExportProfile: () => void;
   onImportProfile: () => void;
@@ -42,6 +43,7 @@ export function SettingsEditor({
   profiles,
   activeProfile,
   profileLoading = false,
+  profileBusy = false,
   onSwitchProfile,
   onCreateProfile,
   onDeleteProfile,
@@ -77,6 +79,7 @@ export function SettingsEditor({
               profiles={profiles}
               activeProfile={activeProfile}
               profileLoading={profileLoading}
+              profileBusy={profileBusy}
               onSwitchProfile={onSwitchProfile}
               onCreateProfile={onCreateProfile}
               onDeleteProfile={onDeleteProfile}

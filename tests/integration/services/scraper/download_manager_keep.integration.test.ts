@@ -65,7 +65,7 @@ const sceneOnly = (extra: Partial<typeof defaultConfiguration.download> = {}) =>
     ...extra,
   });
 
-const sequentialSceneSet = (maxSceneImages: number) =>
+const sceneSetConfig = (maxSceneImages: number) =>
   createConfig({
     download: {
       ...defaultConfiguration.download,
@@ -74,7 +74,6 @@ const sequentialSceneSet = (maxSceneImages: number) =>
       downloadFanart: false,
       downloadTrailer: false,
       keepSceneImages: false,
-      sceneImageConcurrency: 1,
     },
     aggregation: {
       ...defaultConfiguration.aggregation,
@@ -1114,7 +1113,7 @@ describe("DownloadManager keep flags", () => {
       const urls = (source: string, count: number) =>
         Array.from({ length: count }, (_, index) => `https://${source}.example.com/${index + 1}.jpg`);
       const data = createCrawlerData({ scene_images: urls("preferred", testCase.preferred) });
-      const config = sequentialSceneSet(testCase.limit);
+      const config = sceneSetConfig(testCase.limit);
       config.paths.sceneImagesFolder = folder;
       config.download.downloadSceneImages = testCase.enabled ?? true;
       const assetDecisions = testCase.preserve ? { sceneImages: "preserve" as const } : undefined;
@@ -1278,7 +1277,7 @@ describe("DownloadManager keep flags", () => {
       if (url.includes("blocked.example.com")) throw new Error("HTTP 503 Service Unavailable");
       return writeDownloadedFile(outputPath, url);
     });
-    const config = sequentialSceneSet(1);
+    const config = sceneSetConfig(1);
     const firstAssets = await manager.downloadAll(
       root,
       createCrawlerData({ scene_images: ["https://blocked.example.com/scene-001.jpg"] }),

@@ -285,7 +285,6 @@ export const downloadSchema = z.object({
   generateNfo: z.boolean().default(true),
   nfoNaming: z.enum(NFO_NAMING_OPTIONS).default("both"),
   nfoIgnoreFields: z.array(z.enum(NFO_FIELD_OPTIONS)).default([]),
-  sceneImageConcurrency: z.number().int().min(1).max(20).default(5),
   keepThumb: z.boolean().default(true),
   keepPoster: z.boolean().default(true),
   keepFanart: z.boolean().default(true),

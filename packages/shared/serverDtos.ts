@@ -1308,6 +1308,12 @@ export const configProfileNameInputSchema = z.object({
 
 export type ConfigProfileNameInput = z.infer<typeof configProfileNameInputSchema>;
 
+export const configProfileCreateInputSchema = configProfileNameInputSchema.extend({
+  copyFromActive: z.boolean().optional(),
+});
+
+export type ConfigProfileCreateInput = z.infer<typeof configProfileCreateInputSchema>;
+
 export const configProfileImportInputSchema = z.object({
   name: profileNameSchema,
   content: z.string().min(1),

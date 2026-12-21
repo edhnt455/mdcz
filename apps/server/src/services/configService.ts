@@ -162,8 +162,8 @@ export class ServerConfigService {
     return await this.config.listProfiles();
   }
 
-  async createProfile(name: string): Promise<{ profileName: string }> {
-    return await this.config.createProfile(name);
+  async createProfile(name: string, options?: { copyFromActive?: boolean }): Promise<{ profileName: string }> {
+    return await this.config.createProfile(name, options);
   }
 
   async switchProfile(name: string): Promise<Configuration> {

@@ -310,11 +310,6 @@ const fields: Record<FieldKey, FieldText> = {
   "download.downloadFanart": { label: "Download fanart" },
   "download.downloadSceneImages": { label: "Download scene images" },
   "download.downloadTrailer": { label: "Download trailer" },
-  "download.sceneImageConcurrency": {
-    label: "Scene image download concurrency",
-    description: "Only affects concurrent scene image downloads; has no effect when “Download scene images” is off.",
-    aliases: ["scene images", "download concurrency", "parallel"],
-  },
   "download.generateNfo": { label: "Generate NFO", aliases: ["nfo", "metadata file"] },
   "download.nfoNaming": { label: "NFO file naming", aliases: ["nfo", "naming", "metadata file"] },
   "download.nfoIgnoreFields": {

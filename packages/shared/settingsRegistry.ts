@@ -38,7 +38,6 @@ export const AGGREGATION_PRIORITY_KEYS = [
 export type AggregationPriorityKey = (typeof AGGREGATION_PRIORITY_KEYS)[number];
 
 const ADVANCED_FIELD_KEYS = new Set<string>([
-  "download.sceneImageConcurrency",
   "aggregation.maxParallelCrawlers",
   "aggregation.perCrawlerTimeoutMs",
   "aggregation.globalTimeoutMs",
@@ -101,7 +100,6 @@ const RAW_FIELD_REGISTRY = [
   { key: "download.downloadFanart", anchor: "download" },
   { key: "download.downloadSceneImages", anchor: "download" },
   { key: "download.downloadTrailer", anchor: "download" },
-  { key: "download.sceneImageConcurrency", anchor: "download" },
   { key: "download.generateNfo", anchor: "download" },
   { key: "download.nfoNaming", anchor: "download" },
   { key: "download.nfoIgnoreFields", anchor: "download" },

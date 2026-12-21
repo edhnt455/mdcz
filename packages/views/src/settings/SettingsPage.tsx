@@ -1,17 +1,17 @@
 import { toErrorMessage } from "@mdcz/shared/error";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { toConfigErrorMessage } from "./autoSaveUtils";
 import { SettingsEditor } from "./SettingsEditor";
 import { SettingsLayout } from "./SettingsLayout";
 import { SettingsProfileDialogs, type SettingsProfileImportMode } from "./SettingsProfileDialogs";
-import { type SettingsNotifier, type SettingsServices, SettingsServicesProvider } from "./SettingsServices";
+import { type SettingsServices, SettingsServicesProvider } from "./SettingsServices";
 import type { FieldAnchor } from "./settingsRegistry";
 
 export interface SettingsProfileActions {
   reset: () => Promise<unknown>;
-  create: (name: string) => Promise<unknown>;
+  create: (name: string, options?: { copyFromActive?: boolean }) => Promise<unknown>;
   switch: (name: string) => Promise<unknown>;
   delete: (name: string) => Promise<unknown>;
   /** Resolves to null when the user cancels the save dialog. */
@@ -23,7 +23,7 @@ export interface SettingsProfileActions {
     name: string;
     overwrite: boolean;
   }) => Promise<{ profileName: string; overwritten: boolean }>;
-  invalidate: () => void;
+  invalidate: () => Promise<void>;
 }
 
 interface SettingsPageProps {
@@ -36,8 +36,6 @@ interface SettingsPageProps {
   profileActions: SettingsProfileActions;
   initialSection?: FieldAnchor;
 }
-
-const notifier: SettingsNotifier = { error: toast.error, info: toast.info, success: toast.success };
 
 function suggestImportProfileName(fileLabel: string, existingProfiles: readonly string[]): string {
   const baseName = (fileLabel.split(/[\\/]+/u).at(-1) ?? "").replace(/\.(json|toml)$/iu, "");
@@ -66,8 +64,10 @@ export function SettingsPage({
 }: SettingsPageProps) {
   const t = useT();
   const text = t.settings.profiles;
+  const [profileBusy, setProfileBusy] = useState(false);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [newProfileName, setNewProfileName] = useState("");
+  const [newProfileCopyFromActive, setNewProfileCopyFromActive] = useState(true);
   const [newProfileDialogOpen, setNewProfileDialogOpen] = useState(false);
   const [deleteProfileDialogOpen, setDeleteProfileDialogOpen] = useState(false);
   const [deleteProfileName, setDeleteProfileName] = useState("");
@@ -79,10 +79,6 @@ export function SettingsPage({
 
   const profiles = profilesData?.profiles ?? [];
   const activeProfile = profilesData?.active ?? null;
-  const deletableProfiles = useMemo(
-    () => profiles.filter((profile) => profile !== activeProfile),
-    [profiles, activeProfile],
-  );
   const importTargetName = importMode === "overwrite" ? overwriteProfileName : importProfileName.trim();
 
   const resetImportState = () => {
@@ -93,83 +89,83 @@ export function SettingsPage({
   };
 
   useEffect(() => {
-    if (deleteProfileDialogOpen && !deletableProfiles.includes(deleteProfileName)) {
-      setDeleteProfileName(deletableProfiles[0] ?? "");
-    }
-  }, [deleteProfileDialogOpen, deleteProfileName, deletableProfiles]);
-
-  useEffect(() => {
     if (importDialogOpen && importMode === "overwrite" && !profiles.includes(overwriteProfileName)) {
       setOverwriteProfileName(activeProfile ?? profiles[0] ?? "default");
     }
   }, [activeProfile, importDialogOpen, importMode, overwriteProfileName, profiles]);
 
-  // Profile actions read or replace the whole config file, so a pending field auto-save would be lost or exported stale.
-  const ensureNoPendingSave = (action: string) => {
-    if (services.getInFlightSaves() === 0) return true;
-    toast.warning(text.savingWait(action));
-    return false;
-  };
+  // The profile controls disable while a field auto-save is in flight; actions that read or replace the active config
+  // re-check the live count, since a control rendered before the save started can still fire.
+  const saveInFlight = () => services.getInFlightSaves() > 0;
 
   const runProfileAction = async (failedLabel: string, action: () => Promise<void>) => {
+    if (profileBusy) return;
+    setProfileBusy(true);
     try {
       await action();
     } catch (error) {
-      toast.error(`${failedLabel}: ${toConfigErrorMessage(error)}`);
+      toast.error(`${failedLabel}: ${toConfigErrorMessage(error)}`, { id: "profile" });
+    } finally {
+      setProfileBusy(false);
     }
   };
 
-  const handleOpenResetDialog = () => {
-    if (ensureNoPendingSave(text.actions.reset)) setResetDialogOpen(true);
-  };
-
   const handleReset = () => {
-    if (!ensureNoPendingSave(text.actions.reset)) return;
+    if (saveInFlight()) return;
     void runProfileAction(text.failed.reset, async () => {
       await profileActions.reset();
-      profileActions.invalidate();
-      toast.success(text.resetSucceeded(activeProfile ?? "default"));
+      await profileActions.invalidate();
+      toast.success(text.resetSucceeded(activeProfile ?? "default"), { id: "profile" });
       setResetDialogOpen(false);
     });
   };
 
   const handleCreateProfile = () => {
     const name = newProfileName.trim();
-    if (!name) return;
+    if (!name || saveInFlight()) return;
     void runProfileAction(text.failed.create, async () => {
-      await profileActions.create(name);
-      profileActions.invalidate();
-      toast.success(text.created(name));
+      await profileActions.create(name, { copyFromActive: newProfileCopyFromActive });
       setNewProfileName("");
+      setNewProfileCopyFromActive(true);
       setNewProfileDialogOpen(false);
+      try {
+        await profileActions.switch(name);
+      } catch (error) {
+        toast.error(text.createdSwitchFailed(name, toConfigErrorMessage(error)), { id: "profile" });
+        return;
+      } finally {
+        await profileActions.invalidate();
+      }
+      toast.success(text.created(name), { id: "profile" });
     });
   };
 
   const handleSwitchProfile = (name: string) => {
-    if (!name || name === activeProfile || !ensureNoPendingSave(text.actions.switch)) return;
+    if (!name || name === activeProfile || saveInFlight()) return;
     void runProfileAction(text.failed.switch, async () => {
       await profileActions.switch(name);
-      profileActions.invalidate();
-      toast.success(text.switched(name));
+      await profileActions.invalidate();
+      toast.success(text.switched(name), { id: "profile" });
     });
   };
 
   const handleDeleteProfile = () => {
-    if (!deleteProfileName) return;
+    const target = deleteProfileName;
+    if (!target) return;
     void runProfileAction(text.failed.delete, async () => {
-      await profileActions.delete(deleteProfileName);
-      profileActions.invalidate();
-      toast.success(text.deleted);
+      await profileActions.delete(target);
+      await profileActions.invalidate();
+      toast.success(text.deleted(target), { id: "profile" });
       setDeleteProfileDialogOpen(false);
       setDeleteProfileName("");
     });
   };
 
   const handleExportProfile = () => {
-    if (!activeProfile || !ensureNoPendingSave(text.actions.export)) return;
+    if (!activeProfile || saveInFlight()) return;
     void runProfileAction(text.failed.export, async () => {
       const result = await profileActions.export(activeProfile);
-      if (result) toast.success(text.exported(result.profileName));
+      if (result) toast.success(text.exported(result.profileName), { id: "profile" });
     });
   };
 
@@ -185,20 +181,22 @@ export function SettingsPage({
       setImportFile(file);
       setImportProfileName(suggestImportProfileName(file.label, profiles));
     } catch (error) {
-      toast.error(`${text.failed.selectFile}: ${toErrorMessage(error)}`);
+      toast.error(`${text.failed.selectFile}: ${toErrorMessage(error)}`, { id: "profile" });
     }
   };
 
   const handleImportProfile = () => {
-    if (!importFile || !importTargetName || !ensureNoPendingSave(text.actions.import)) return;
+    if (!importFile || !importTargetName || saveInFlight()) return;
     void runProfileAction(text.failed.import, async () => {
       const result = await profileActions.import({
         path: importFile.path,
         name: importTargetName,
         overwrite: importMode === "overwrite",
       });
-      profileActions.invalidate();
-      toast.success(result.overwritten ? text.overwritten(result.profileName) : text.imported(result.profileName));
+      await profileActions.invalidate();
+      toast.success(result.overwritten ? text.overwritten(result.profileName) : text.imported(result.profileName), {
+        id: "profile",
+      });
       setImportDialogOpen(false);
       resetImportState();
     });
@@ -212,16 +210,23 @@ export function SettingsPage({
     profiles,
     activeProfile,
     profileLoading: profilesLoading,
+    profileBusy,
     onSwitchProfile: handleSwitchProfile,
-    onCreateProfile: () => setNewProfileDialogOpen(true),
-    onDeleteProfile: () => setDeleteProfileDialogOpen(true),
-    onResetConfig: handleOpenResetDialog,
+    onCreateProfile: () => {
+      setNewProfileCopyFromActive(true);
+      setNewProfileDialogOpen(true);
+    },
+    onDeleteProfile: (name: string) => {
+      setDeleteProfileName(name);
+      setDeleteProfileDialogOpen(true);
+    },
+    onResetConfig: () => setResetDialogOpen(true),
     onExportProfile: handleExportProfile,
     onImportProfile: handleOpenImportDialog,
   };
 
   return (
-    <SettingsServicesProvider services={services} notifier={notifier}>
+    <SettingsServicesProvider services={services} notifier={toast}>
       <div className="flex h-full flex-col overflow-hidden">
         <div className="flex-1 overflow-hidden">
           {config ? (
@@ -242,7 +247,7 @@ export function SettingsPage({
 
         <SettingsProfileDialogs
           activeProfile={activeProfile}
-          deletableProfiles={deletableProfiles}
+          busy={profileBusy}
           deleteProfileDialogOpen={deleteProfileDialogOpen}
           deleteProfileName={deleteProfileName}
           importDialogOpen={importDialogOpen}
@@ -251,6 +256,7 @@ export function SettingsPage({
           importMode={importMode}
           importProfileName={importProfileName}
           importTargetName={importTargetName}
+          newProfileCopyFromActive={newProfileCopyFromActive}
           newProfileDialogOpen={newProfileDialogOpen}
           newProfileName={newProfileName}
           overwriteProfileName={overwriteProfileName}
@@ -259,8 +265,10 @@ export function SettingsPage({
           onBrowseImportFile={handleBrowseImportFile}
           onCreateProfile={handleCreateProfile}
           onDeleteProfile={handleDeleteProfile}
-          onDeleteProfileDialogOpenChange={setDeleteProfileDialogOpen}
-          onDeleteProfileNameChange={setDeleteProfileName}
+          onDeleteProfileDialogOpenChange={(open) => {
+            setDeleteProfileDialogOpen(open);
+            if (!open) setDeleteProfileName("");
+          }}
           onImportDialogOpenChange={(open) => {
             setImportDialogOpen(open);
             if (!open) resetImportState();
@@ -268,6 +276,7 @@ export function SettingsPage({
           onImportModeChange={setImportMode}
           onImportProfile={handleImportProfile}
           onImportProfileNameChange={setImportProfileName}
+          onNewProfileCopyFromActiveChange={setNewProfileCopyFromActive}
           onNewProfileDialogOpenChange={setNewProfileDialogOpen}
           onNewProfileNameChange={setNewProfileName}
           onOverwriteProfileNameChange={setOverwriteProfileName}

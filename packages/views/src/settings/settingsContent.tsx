@@ -73,7 +73,6 @@ const ASSET_DOWNLOAD_FIELD_KEYS = [
   "download.keepFanart",
   "download.keepSceneImages",
   "download.keepTrailer",
-  "download.sceneImageConcurrency",
 ] as const;
 
 const NAMING_SECTION_FIELD_KEYS = [
@@ -240,7 +239,6 @@ export function AssetDownloadsSection() {
         <BoolField name="download.keepSceneImages" />
       )}
       {shouldMountConditionalSettings(Boolean(downloadTrailer), search) && <BoolField name="download.keepTrailer" />}
-      <NumberField name="download.sceneImageConcurrency" min={1} max={20} />
     </>
   );
 }

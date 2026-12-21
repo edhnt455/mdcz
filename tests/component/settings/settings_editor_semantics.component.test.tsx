@@ -13,11 +13,11 @@ import {
   NfoSection,
   PathsSection,
   PathsTopLevelSection,
-  ProfileCapsule,
   ScrapePacingSection,
   SectionAnchor,
   SettingsEditor,
   SettingsEditorAutosaveProvider,
+  SettingsPage,
   SettingsSectionModeProvider,
   type SettingsServices,
   SettingsServicesProvider,
@@ -369,22 +369,61 @@ test("ordered fields support grouped site controls and save actor source priorit
     .toContainEqual([{ personSync: { personImageSources: ["gfriends", "official", "avbase"] } }]);
 });
 
-test("profile capsule marks loading busy state", async () => {
-  const screen = await render(
-    <ProfileCapsule
-      profiles={[]}
-      activeProfile={null}
-      isLoading
-      onSwitchProfile={noop}
-      onCreateProfile={noop}
-      onDeleteProfile={noop}
-      onResetConfig={noop}
-      onExportProfile={noop}
-      onImportProfile={noop}
-    />,
+test("profile actions disable during changes, switch after creation and confirm deletion of inactive profiles", async () => {
+  let finishCreate!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    finishCreate = resolve;
+  });
+  const actions = {
+    create: vi.fn(async () => pending),
+    switch: vi.fn(async () => undefined),
+    delete: vi.fn(async () => undefined),
+    invalidate: vi.fn(async () => undefined),
+    reset: noop,
+    export: noop,
+    pickImportFile: noop,
+    import: noop,
+  };
+  const view = (loading: boolean) => (
+    <SettingsPage
+      services={baseSettingsServices}
+      config={undefined}
+      configError={null}
+      defaultConfig={defaultConfiguration}
+      profiles={{ profiles: ["default", "other"], active: "default" }}
+      profilesLoading={loading}
+      profileActions={actions}
+    />
   );
-
+  const screen = await render(view(true));
   expect(screen.container.querySelector('[aria-busy="true"]')).not.toBeNull();
+  await screen.rerender(view(false));
+  const trigger = screen.getByRole("button", { name: "default", exact: true });
+  await trigger.click();
+  await page.getByRole("button", { name: "新建配置档案" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog.getByText("复制当前档案")).toHaveAttribute("aria-pressed", "true");
+  await dialog.getByRole("textbox").fill("clone");
+  const submit = dialog.getByRole("button", { name: "创建", exact: true });
+  await submit.click();
+  await expect.element(submit).toBeDisabled();
+  expect(actions.create).toHaveBeenCalledWith("clone", { copyFromActive: true });
+  expect(actions.switch).not.toHaveBeenCalled();
+  finishCreate();
+  await expect.poll(() => actions.switch.mock.calls).toEqual([["clone"]]);
+  await trigger.click();
+  await page.getByRole("button", { name: "新建配置档案" }).click();
+  await dialog.getByText("使用默认设置").click();
+  await dialog.getByRole("textbox").fill("empty");
+  await submit.click();
+  await expect.poll(() => actions.switch.mock.calls).toEqual([["clone"], ["empty"]]);
+  expect(actions.create).toHaveBeenCalledWith("empty", { copyFromActive: false });
+  await trigger.click();
+  await expect.element(page.getByRole("button", { name: "删除配置档案 default" })).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "删除配置档案 other" }).click();
+  expect(actions.delete).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "删除", exact: true }).click();
+  expect(actions.delete).toHaveBeenCalledWith("other");
 });
 
 test("section anchors render section content and header", async () => {
@@ -698,13 +737,13 @@ test("settings sections expose public labels and the library template notice", a
   await expect.element(naming.getByText("文件夹与文件名模板按库设置", { exact: false })).toBeVisible();
 
   const advancedDownload = await render(
-    <FormHarness values={{ download: { downloadPoster: true, sceneImageConcurrency: 4 } }}>
+    <FormHarness values={{ download: { downloadPoster: true } }}>
       <SettingsSectionModeProvider mode="advanced">
         <AssetDownloadsSection />
       </SettingsSectionModeProvider>
     </FormHarness>,
   );
-  await expect.element(advancedDownload.getByText("剧照下载并发")).toBeVisible();
+  await expect.element(advancedDownload.getByText("剧照下载并发")).not.toBeInTheDocument();
   await expect.element(advancedDownload.getByText("下载海报")).not.toBeInTheDocument();
 });
 

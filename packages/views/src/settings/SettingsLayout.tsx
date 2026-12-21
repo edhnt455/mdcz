@@ -16,9 +16,10 @@ interface SettingsLayoutProps {
   profiles: string[];
   activeProfile: string | null;
   profileLoading?: boolean;
+  profileBusy?: boolean;
   onSwitchProfile: (name: string) => void;
   onCreateProfile: () => void;
-  onDeleteProfile: () => void;
+  onDeleteProfile: (name: string) => void;
   onResetConfig: () => void;
   onExportProfile: () => void;
   onImportProfile: () => void;
@@ -31,6 +32,7 @@ export function SettingsLayout({
   profiles,
   activeProfile,
   profileLoading = false,
+  profileBusy = false,
   onSwitchProfile,
   onCreateProfile,
   onDeleteProfile,
@@ -84,6 +86,7 @@ export function SettingsLayout({
                 profiles={profiles}
                 activeProfile={activeProfile}
                 isLoading={profileLoading}
+                isBusy={profileBusy}
                 onSwitchProfile={onSwitchProfile}
                 onCreateProfile={onCreateProfile}
                 onDeleteProfile={onDeleteProfile}

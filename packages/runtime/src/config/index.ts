@@ -387,8 +387,9 @@ export class RuntimeConfigService {
     return await this.store.listProfiles();
   }
 
-  async createProfile(name: string): Promise<{ profileName: string }> {
-    return await this.store.createProfile(name);
+  async createProfile(name: string, options?: { copyFromActive?: boolean }): Promise<{ profileName: string }> {
+    const initialConfiguration = options?.copyFromActive ? await this.get() : undefined;
+    return await this.store.createProfile(name, initialConfiguration);
   }
 
   async switchProfile(name: string): Promise<Configuration> {
@@ -613,14 +614,17 @@ export class RuntimeConfigProfileStore {
     return { profiles, active: this.activeProfileName };
   }
 
-  async createProfile(name: string): Promise<{ profileName: string }> {
+  async createProfile(
+    name: string,
+    initialConfiguration: Configuration = defaultConfiguration,
+  ): Promise<{ profileName: string }> {
     const profileName = normalizeRuntimeProfileName(name);
     const filePath = this.getProfilePath(profileName);
     if (existsSync(filePath) || existsSync(this.getLegacyProfilePath(profileName))) {
       throw new Error(`档案“${profileName}”已存在`);
     }
     await mkdir(this.options.configDir, { recursive: true });
-    await this.writeProfile(filePath, defaultConfiguration);
+    await this.writeProfile(filePath, initialConfiguration);
     return { profileName };
   }
 
