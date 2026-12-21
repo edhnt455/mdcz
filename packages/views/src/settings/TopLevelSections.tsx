@@ -1,30 +1,29 @@
-import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { SectionAnchor } from "./SectionAnchor";
 import { useSettingsSearch } from "./SettingsSearchContext";
 import { SettingsSectionModeProvider } from "./SettingsSectionModeContext";
 import { useSettingsServices } from "./SettingsServices";
+import { SettingTopic, SettingValues } from "./SettingTopic";
 import { SiteListSection } from "./SiteListSection";
-import { Subsection } from "./Subsection";
-import { IntegrationAccessPanel, QbittorrentStatusLine, useIntegrationStatus } from "./sections/IntegrationAccessPanel";
-import { MediaServerSection } from "./sections/MediaServerSections";
 import {
   AggregationBehaviorSection,
   AggregationPrioritySection,
   AggregationScrapeSection,
-  AssetDownloadsSection,
+  NamingDetails,
+  PacingDetails,
+} from "./sections/AdvancedSection";
+import { NotificationsSection, PathMappingsField, QbittorrentSection } from "./sections/AutomationSection";
+import { AssetDownloadsSection, NfoSection } from "./sections/DownloadSection";
+import { IntegrationAccessPanel, QbittorrentStatusLine, useIntegrationStatus } from "./sections/IntegrationAccessPanel";
+import { MediaServerSection } from "./sections/MediaServerSections";
+import { NamingSection } from "./sections/NamingSection";
+import {
   FilenameFilteringSection,
-  NamingSection,
   NetworkConnectionSection,
-  NfoSection,
-  NotificationsSection,
-  PathMappingsField,
   PathsSection,
-  QbittorrentSection,
   ScrapePacingSection,
-  TranslateSection,
-} from "./settingsContent";
-import type { FieldAnchor } from "./settingsRegistry";
+} from "./sections/ScrapeSection";
+import { TranslateSection } from "./sections/TranslateSection";
 
 interface SiteOptionsProps {
   siteOptions: string[];
@@ -38,7 +37,9 @@ export function PathsTopLevelSection() {
       label={t.settingsFields.sections.paths.label}
       title={t.settingsFields.sections.paths.label}
     >
-      <PathsSection />
+      <SettingTopic title={t.settings.subsections.storage}>
+        <PathsSection />
+      </SettingTopic>
     </SectionAnchor>
   );
 }
@@ -51,12 +52,12 @@ export function ScrapeTopLevelSection() {
       label={t.settingsFields.sections.scrape.label}
       title={t.settingsFields.sections.scrape.label}
     >
-      <Subsection title={t.settings.subsections.scrapePacing} className="mb-6 last:mb-0">
+      <SettingTopic title={t.settings.subsections.scrapePacing}>
         <ScrapePacingSection />
-      </Subsection>
-      <Subsection title={t.settings.subsections.filenameFiltering} className="mb-6 last:mb-0">
+      </SettingTopic>
+      <SettingTopic title={t.settings.subsections.filenameFiltering}>
         <FilenameFilteringSection />
-      </Subsection>
+      </SettingTopic>
     </SectionAnchor>
   );
 }
@@ -82,9 +83,9 @@ export function NetworkTopLevelSection() {
       label={t.settingsFields.sections.network.label}
       title={t.settingsFields.sections.network.label}
     >
-      <Subsection title={t.settings.subsections.proxyAndRequests} className="mb-6 last:mb-0">
+      <SettingTopic title={t.settings.subsections.proxyAndRequests}>
         <NetworkConnectionSection />
-      </Subsection>
+      </SettingTopic>
     </SectionAnchor>
   );
 }
@@ -123,12 +124,12 @@ export function DownloadTopLevelSection() {
       label={t.settingsFields.sections.download.label}
       title={t.settingsFields.sections.download.label}
     >
-      <Subsection title={t.settings.subsections.assetDownloads} className="mb-6 last:mb-0">
+      <SettingTopic title={t.settings.subsections.assetDownloads}>
         <AssetDownloadsSection />
-      </Subsection>
-      <Subsection title="NFO" className="mb-6 last:mb-0">
+      </SettingTopic>
+      <SettingTopic title="NFO">
         <NfoSection />
-      </Subsection>
+      </SettingTopic>
     </SectionAnchor>
   );
 }
@@ -159,11 +160,7 @@ export function AutomationTopLevelSection() {
       label={t.settingsFields.sections.automation.label}
       title={t.settingsFields.sections.automation.label}
     >
-      <Subsection
-        title={t.settings.integrations.access}
-        description={t.settings.integrations.accessDescription}
-        className="mb-6 last:mb-0"
-      >
+      <SettingTopic title={t.settings.integrations.access} description={t.settings.integrations.accessDescription}>
         {/* The key panel holds no settings fields, so a search only ever matches the fields around it. */}
         {services.integrations && !search.hasActiveFilters ? (
           <IntegrationAccessPanel
@@ -172,19 +169,18 @@ export function AutomationTopLevelSection() {
           />
         ) : null}
         <PathMappingsField />
-      </Subsection>
-      <Subsection
+      </SettingTopic>
+      <SettingTopic
         title={t.settings.integrations.qbittorrent}
         description={t.settings.integrations.qbittorrentDescription}
-        className="mb-6 last:mb-0"
       >
         <QbittorrentSection
           status={status && !search.hasActiveFilters ? <QbittorrentStatusLine status={status.qbittorrent} /> : null}
         />
-      </Subsection>
-      <Subsection title={t.settings.integrations.notifications} className="mb-6 last:mb-0">
+      </SettingTopic>
+      <SettingTopic title={t.settings.integrations.notifications}>
         <NotificationsSection />
-      </Subsection>
+      </SettingTopic>
     </SectionAnchor>
   );
 }
@@ -204,31 +200,22 @@ export function AdvancedTopLevelSection({ siteOptions }: SiteOptionsProps) {
       title={t.settings.subsections.advanced}
     >
       <SettingsSectionModeProvider mode="advanced">
-        <AdvancedDomainSubsection anchor="scrape">
+        <SettingTopic title={t.settings.subsections.sources}>
           <AggregationPrioritySection siteOptions={siteOptions} />
-          <AggregationScrapeSection />
-          <AggregationBehaviorSection />
-        </AdvancedDomainSubsection>
-
-        <AdvancedDomainSubsection anchor="download">
-          <AssetDownloadsSection />
-        </AdvancedDomainSubsection>
+        </SettingTopic>
+        <SettingTopic title={t.settings.subsections.limits}>
+          <SettingValues>
+            <AggregationScrapeSection />
+            <AggregationBehaviorSection />
+          </SettingValues>
+        </SettingTopic>
+        <SettingTopic title={t.settings.subsections.scrapePacing}>
+          <PacingDetails />
+        </SettingTopic>
+        <SettingTopic title={t.settings.subsections.filenames}>
+          <NamingDetails />
+        </SettingTopic>
       </SettingsSectionModeProvider>
     </SectionAnchor>
-  );
-}
-
-function AdvancedDomainSubsection({ anchor, children }: { anchor: FieldAnchor; children: ReactNode }) {
-  const t = useT();
-  const search = useSettingsSearch();
-
-  if (!search.isAdvancedAnchorVisible(anchor)) {
-    return null;
-  }
-
-  return (
-    <Subsection title={t.settingsFields.sections[anchor].label} className="mb-6 last:mb-0">
-      {children}
-    </Subsection>
   );
 }

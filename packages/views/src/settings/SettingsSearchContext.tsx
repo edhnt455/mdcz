@@ -31,7 +31,6 @@ interface SettingsSearchContextValue {
   isFieldHighlighted: (key: string) => boolean;
   isFieldModified: (key: string) => boolean;
   isAnchorVisible: (anchor: FieldAnchor) => boolean;
-  isAdvancedAnchorVisible: (anchor: FieldAnchor) => boolean;
   focusFirstMatch: () => void;
   registerFieldNode: (key: string, node: HTMLElement | null) => void;
 }
@@ -90,7 +89,6 @@ export function SettingsSearchProvider({
     visibleEntries,
     visibleKeySet,
     visiblePublicAnchorSet,
-    visibleAdvancedAnchorSet,
     hasActiveFilters,
     isAdvancedVisible,
     hasVisibleAdvancedEntries,
@@ -138,10 +136,6 @@ export function SettingsSearchProvider({
     (anchor: FieldAnchor) => visiblePublicAnchorSet.has(anchor),
     [visiblePublicAnchorSet],
   );
-  const isAdvancedAnchorVisible = useCallback(
-    (anchor: FieldAnchor) => visibleAdvancedAnchorSet.has(anchor),
-    [visibleAdvancedAnchorSet],
-  );
   const value = useMemo<SettingsSearchContextValue>(
     () => ({
       query,
@@ -159,7 +153,6 @@ export function SettingsSearchProvider({
       isFieldHighlighted,
       isFieldModified,
       isAnchorVisible,
-      isAdvancedAnchorVisible,
       focusFirstMatch,
       registerFieldNode,
     }),
@@ -170,7 +163,6 @@ export function SettingsSearchProvider({
       hasActiveFilters,
       hasVisibleAdvancedEntries,
       isAdvancedVisible,
-      isAdvancedAnchorVisible,
       isAnchorVisible,
       isFieldHighlighted,
       isFieldModified,

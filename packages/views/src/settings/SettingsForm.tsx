@@ -2,7 +2,7 @@ import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { useSettingsSearch } from "./SettingsSearchContext";
-import { useCrawlerSiteOptions } from "./settingsContent";
+import { useCrawlerSiteOptions } from "./sections/AdvancedSection";
 import {
   AdvancedTopLevelSection,
   AutomationTopLevelSection,
@@ -26,7 +26,7 @@ export function SettingsForm({ extraContent, flatDefaults }: SettingsFormProps) 
   const search = useSettingsSearch();
 
   return (
-    <div className={search.hasActiveFilters ? "space-y-10" : undefined}>
+    <div className="space-y-12">
       {search.hasActiveFilters && search.resultCount === 0 ? (
         <SettingsEmptyState />
       ) : (

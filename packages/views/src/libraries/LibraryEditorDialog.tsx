@@ -27,7 +27,7 @@ import { FolderOpen, Loader2 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useT } from "../i18n";
 import { PathAutocompleteInput, type PathAutocompleteResult } from "../path";
-import { NamingTemplateHelp } from "../settings/settingsContent";
+import { NamingTemplateHelp } from "../settings/NamingTemplateHelp";
 
 export interface LibraryEditorDialogProps {
   open: boolean;

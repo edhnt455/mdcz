@@ -44,6 +44,11 @@ const ADVANCED_FIELD_KEYS = new Set<string>([
   "aggregation.behavior.maxSceneImages",
   "aggregation.behavior.maxActors",
   "aggregation.behavior.maxGenres",
+  "scrape.javdbDelaySeconds",
+  "scrape.restAfterCount",
+  "scrape.restDuration",
+  "naming.releaseRule",
+  "naming.censoredStyle",
   ...AGGREGATION_PRIORITY_KEYS,
 ]);
 

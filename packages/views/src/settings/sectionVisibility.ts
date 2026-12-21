@@ -10,3 +10,10 @@ export function useHasRenderableFields(fieldNames: readonly string[]): boolean {
     return search ? search.isFieldVisible(name) : true;
   });
 }
+
+export function shouldMountConditionalSettings(
+  normalVisible: boolean,
+  search: ReturnType<typeof useOptionalSettingsSearch>,
+): boolean {
+  return normalVisible || Boolean(search?.hasActiveFilters);
+}

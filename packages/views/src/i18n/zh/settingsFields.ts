@@ -196,12 +196,12 @@ export const settingsFields: Messages["settingsFields"] = {
       aliases: ["并行站点", "聚合并发"],
     },
     "aggregation.perCrawlerTimeoutMs": {
-      label: "单站超时 (ms)",
+      label: "单站超时（秒）",
       description: "单个站点在聚合阶段允许的最长等待时间。",
       aliases: ["单站超时"],
     },
     "aggregation.globalTimeoutMs": {
-      label: "全局超时 (ms)",
+      label: "全局超时（秒）",
       description: "单部影片整次聚合抓取允许的总超时时间，必须大于单站超时。",
       aliases: ["全局超时"],
     },

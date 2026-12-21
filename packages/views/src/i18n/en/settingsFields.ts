@@ -264,12 +264,12 @@ const fields: Record<FieldKey, FieldText> = {
     aliases: ["aggregation", "parallel crawler"],
   },
   "aggregation.perCrawlerTimeoutMs": {
-    label: "Per-site timeout (ms)",
+    label: "Per-site timeout (s)",
     description: "Longest wait allowed for a single site during aggregation.",
     aliases: ["aggregation", "timeout", "single crawler timeout"],
   },
   "aggregation.globalTimeoutMs": {
-    label: "Global timeout (ms)",
+    label: "Global timeout (s)",
     description: "Total time allowed to aggregate one movie; must be greater than the per-site timeout.",
     aliases: ["aggregation", "timeout", "global timeout"],
   },

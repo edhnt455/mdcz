@@ -421,6 +421,17 @@ export const settings = {
     } satisfies Record<ConfigIssueCode, string> as Record<string, string | undefined>,
   },
   subsections: {
+    storage: "Folders and scanning",
+    metadata: "Metadata",
+    actors: "Actor names",
+    filenames: "File naming",
+    translation: "Translation options",
+    model: "AI model",
+    prompts: "Prompts",
+    parameters: "Model parameters",
+    sources: "Source priorities",
+    limits: "Aggregation limits",
+
     scrapePacing: "Scrape pacing",
     filenameFiltering: "File filtering",
     proxyAndRequests: "Proxy and requests",

@@ -18,12 +18,17 @@ export * from "./SettingsSearch";
 export * from "./SettingsSearchContext";
 export * from "./SettingsSectionModeContext";
 export * from "./SettingsServices";
+export * from "./SettingTopic";
 export * from "./SiteConnectivityPill";
 export * from "./SiteListSection";
-export * from "./Subsection";
+export * from "./sections/AdvancedSection";
+export * from "./sections/AutomationSection";
+export * from "./sections/DownloadSection";
 export * from "./sections/MediaServerSections";
+export * from "./sections/NamingSection";
+export * from "./sections/ScrapeSection";
+export * from "./sections/TranslateSection";
 export * from "./settingsBrowseState";
-export * from "./settingsContent";
 export {
   getSettingsSuggestions,
   parseSettingsQuery,

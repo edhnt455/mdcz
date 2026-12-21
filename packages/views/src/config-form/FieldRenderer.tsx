@@ -310,7 +310,16 @@ export function UrlField({
 
 // ── Number ──
 
+function displaySeconds(value: unknown) {
+  return typeof value === "number" ? String(value / 1000) : "";
+}
+
+function parseSeconds(draft: string, current: unknown) {
+  return Math.round(parseBufferedNumberValue(draft, Number(current) / 1000) * 1000);
+}
+
 export function NumberField({
+  seconds,
   name,
   description,
   min,
@@ -323,6 +332,7 @@ export function NumberField({
   min?: number;
   max?: number;
   step?: number;
+  seconds?: boolean;
   optional?: boolean;
 }) {
   return (
@@ -330,7 +340,8 @@ export function NumberField({
       {(field) => (
         <BufferedFieldControl
           field={field}
-          parse={optional ? parseBufferedOptionalNumberValue : parseBufferedNumberValue}
+          format={seconds ? displaySeconds : undefined}
+          parse={seconds ? parseSeconds : optional ? parseBufferedOptionalNumberValue : parseBufferedNumberValue}
         >
           {(control) => (
             <FormControl>
@@ -341,7 +352,7 @@ export function NumberField({
                 value={control.value}
                 min={min}
                 max={max}
-                step={step ?? 1}
+                step={step ?? (seconds ? 0.001 : 1)}
                 onFocus={control.handleFocus}
                 onChange={(event) => control.handleChangeValue(event.target.value)}
                 onBlur={control.handleBlur}
@@ -610,3 +621,6 @@ export function OrderedListField({ name, options }: { name: FieldKey; options: r
     </BaseField>
   );
 }
+
+export const toEnumOptions = (labels: Record<string, string>): Array<{ value: string; label: string }> =>
+  Object.entries(labels).map(([value, label]) => ({ value, label }));

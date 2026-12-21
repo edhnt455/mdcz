@@ -53,8 +53,8 @@ export function SettingRow({
       ref={fieldName ? registerFieldNode : undefined}
       data-field-name={fieldName}
       className={cn(
-        "group/setting-row border-b border-border/40 py-5 transition-colors duration-150 sm:py-6",
-        isVerticalLayout ? "flex flex-col gap-3" : "grid min-w-0 grid-cols-1 items-start gap-3 md:grid-cols-2 md:gap-8",
+        "group/setting-row py-1 transition-colors duration-150",
+        isVerticalLayout ? "flex flex-col gap-3" : "grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-5",
         highlighted && "border-l-2 border-l-primary/80 pl-3 -ml-3",
         className,
       )}
@@ -67,7 +67,7 @@ export function SettingRow({
           {labelAddon ? <div className="flex h-6 shrink-0 items-center">{labelAddon}</div> : null}
           {headerAction ? <div className="flex h-6 shrink-0 items-center">{headerAction}</div> : null}
         </div>
-        {description && <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">{description}</p>}
+        {description && <p className="mt-1 max-w-prose text-xs leading-5 text-muted-foreground">{description}</p>}
         {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
       </div>
       {isVerticalLayout ? (

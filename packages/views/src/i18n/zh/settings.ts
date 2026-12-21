@@ -386,6 +386,17 @@ export const settings: Messages["settings"] = {
     } satisfies Record<ConfigIssueCode, string>,
   },
   subsections: {
+    storage: "目录与扫描",
+    metadata: "元数据",
+    actors: "演员名称",
+    filenames: "文件命名",
+    translation: "翻译选项",
+    model: "AI模型",
+    prompts: "提示词",
+    parameters: "模型参数",
+    sources: "数据源优先级",
+    limits: "聚合限制",
+
     scrapePacing: "刮削节奏",
     filenameFiltering: "文件过滤",
     proxyAndRequests: "代理与请求",

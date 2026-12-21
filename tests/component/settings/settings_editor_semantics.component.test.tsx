@@ -179,22 +179,26 @@ function SettingsSurfaceHarness({
   );
 
   return (
-    <SettingsServicesProvider notifier={settingsNotifier} services={baseSettingsServices}>
-      <SettingsEditor
-        data={configuration}
-        initialSection={initialSection}
-        defaultConfig={configuration}
-        defaultConfigReady
-        profiles={["default"]}
-        activeProfile="default"
-        onSwitchProfile={noop}
-        onCreateProfile={noop}
-        onDeleteProfile={noop}
-        onResetConfig={noop}
-        onExportProfile={noop}
-        onImportProfile={noop}
-      />
-    </SettingsServicesProvider>
+    <div>
+      {/* Component tests run without the web app's Tailwind stylesheet. */}
+      <style>{`[data-settings-scroll] {height: 420px; overflow-y: auto;}`}</style>
+      <SettingsServicesProvider notifier={settingsNotifier} services={baseSettingsServices}>
+        <SettingsEditor
+          data={configuration}
+          initialSection={initialSection}
+          defaultConfig={configuration}
+          defaultConfigReady
+          profiles={["default"]}
+          activeProfile="default"
+          onSwitchProfile={noop}
+          onCreateProfile={noop}
+          onDeleteProfile={noop}
+          onResetConfig={noop}
+          onExportProfile={noop}
+          onImportProfile={noop}
+        />
+      </SettingsServicesProvider>
+    </div>
   );
 }
 
@@ -203,11 +207,9 @@ test("settings categories preserve fields and search across sections", async () 
   const navigation = screen.getByRole("navigation", { name: "设置分类" });
   await expect
     .element(navigation.getByRole("button", { name: "路径", exact: true }))
-    .toHaveAttribute("aria-current", "page");
+    .toHaveAttribute("aria-current", "location");
   await expect.element(screen.getByRole("region", { name: "路径", exact: true })).toBeVisible();
-  await expect
-    .element(screen.getByRole("region", { name: "网络连接", exact: true, includeHidden: true }))
-    .not.toBeVisible();
+  await expect.element(screen.getByRole("region", { name: "网络连接", exact: true })).toBeVisible();
   await expect.element(navigation.getByRole("button", { name: "集成", exact: true })).toBeVisible();
   await screen.getByRole("button", { name: "显示高级设置" }).click();
 
@@ -263,16 +265,23 @@ test("settings categories preserve fields and search across sections", async () 
   await screen.getByRole("button", { name: "清空搜索" }).click();
   await expect
     .element(navigation.getByRole("button", { name: "网络连接", exact: true }))
-    .toHaveAttribute("aria-current", "page");
+    .toHaveAttribute("aria-current", "location");
   await expect
     .element(screen.getByPlaceholder("https://javdb.com", { exact: true }))
     .toHaveValue("http://localhost:8082");
   await navigation.getByRole("button", { name: "高级设置", exact: true }).click();
   await expect.element(screen.getByRole("region", { name: "高级设置", exact: true })).toBeVisible();
+  const timeout = screen.getByRole("spinbutton", { name: "单站超时（秒）" });
+  await expect.element(timeout).toHaveValue(defaultConfiguration.aggregation.perCrawlerTimeoutMs / 1000);
+  await timeout.fill("7.5");
+  await search.click();
+  await expect
+    .poll(() => baseSettingsServices.saveConfig.mock.calls)
+    .toContainEqual([{ aggregation: { perCrawlerTimeoutMs: 7500 } }]);
   await screen.getByRole("button", { name: "隐藏高级设置" }).click();
   await expect
     .element(navigation.getByRole("button", { name: "路径", exact: true }))
-    .toHaveAttribute("aria-current", "page");
+    .toHaveAttribute("aria-current", "location");
   await screen.unmount();
   for (const [engine, baiduService] of [
     ["deepl", "general"],
@@ -284,6 +293,9 @@ test("settings categories preserve fields and search across sections", async () 
     );
     await expect.element(variant.getByRole("region", { name: "翻译服务", exact: true })).toBeVisible();
     const serverNavigation = variant.getByRole("navigation", { name: "设置分类" });
+    await expect
+      .element(serverNavigation.getByRole("button", { name: "翻译服务", exact: true }))
+      .toHaveAttribute("aria-current", "location");
     await expect.element(serverNavigation.getByRole("button", { name: "集成", exact: true })).toBeVisible();
     await expect
       .element(serverNavigation.getByRole("button", { name: "界面与快捷键", exact: true }))

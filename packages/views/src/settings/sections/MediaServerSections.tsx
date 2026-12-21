@@ -12,7 +12,7 @@ import {
 } from "../../tools/details/PersonMediaLibraryDetail";
 import { useSettingsSearch } from "../SettingsSearchContext";
 import { useSettingsServices } from "../SettingsServices";
-import { Subsection } from "../Subsection";
+import { SettingTopic } from "../SettingTopic";
 import { EmbyDeletionPanel } from "./EmbyDeletionPanel";
 
 function ConnectionTest({ server }: { server: PersonServer }) {
@@ -67,7 +67,7 @@ export function MediaServerSection() {
   const search = useSettingsSearch();
   return (
     <>
-      <Subsection title="Jellyfin" className="mb-6 last:mb-0">
+      <SettingTopic title="Jellyfin">
         <UrlField name="jellyfin.url" />
         <SecretField name="jellyfin.apiKey" />
         <TextField name="jellyfin.userId" />
@@ -75,8 +75,8 @@ export function MediaServerSection() {
         <ConnectionTest server="jellyfin" />
         <BoolField name="jellyfin.lockOverviewAfterSync" />
         <BoolField name="jellyfin.notifyAfterPublish" />
-      </Subsection>
-      <Subsection title="Emby" className="mb-6 last:mb-0">
+      </SettingTopic>
+      <SettingTopic title="Emby">
         <UrlField name="emby.url" />
         <SecretField name="emby.apiKey" />
         <TextField name="emby.userId" />
@@ -93,11 +93,10 @@ export function MediaServerSection() {
         {services.embyDeletion && !search.hasActiveFilters ? (
           <EmbyDeletionPanel service={services.embyDeletion} />
         ) : null}
-      </Subsection>
-      <Subsection
+      </SettingTopic>
+      <SettingTopic
         title={t.settings.subsections.sharedPersonSources}
         description={t.settings.subsections.sharedPersonSourcesHint}
-        className="mb-6 last:mb-0"
       >
         <OrderedListField
           name="personSync.personOverviewSources"
@@ -110,7 +109,7 @@ export function MediaServerSection() {
           name="personSync.personImageSources"
           options={ACTOR_IMAGE_SOURCE_OPTIONS.map((value) => ({ value, label: t.settings.options.actorSource[value] }))}
         />
-      </Subsection>
+      </SettingTopic>
     </>
   );
 }
