@@ -23,6 +23,7 @@ export function EmbyDeletionPanel({ service }: { service: ServerApiContract["emb
   const [limit, setLimit] = useState(20);
   const [status, setStatus] = useState<EmbyDeletionStatus | null>(null);
   const [draft, setDraft] = useState<EmbyDeletionSettings>({ mode: "off", serverId: "", libraryIds: [] });
+  const [recheck, setRecheck] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -54,7 +55,9 @@ export function EmbyDeletionPanel({ service }: { service: ServerApiContract["emb
   }, [service]);
 
   const info = status?.associations;
+  const inlineResult = info?.unbound.find((row) => row.fileId === recheck);
   const run = async (action: () => Promise<void>) => {
+    setRecheck(null);
     setBusy(true);
     setError(null);
     setMessage(null);
@@ -73,7 +76,7 @@ export function EmbyDeletionPanel({ service }: { service: ServerApiContract["emb
         <div className="text-sm font-medium">{text.title}</div>
         <p className="mt-1 text-xs text-muted-foreground">{text.description}</p>
       </div>
-      {error ? (
+      {error && !inlineResult ? (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
@@ -205,7 +208,16 @@ export function EmbyDeletionPanel({ service }: { service: ServerApiContract["emb
                         <div key={row.fileId} className="flex flex-wrap items-center justify-between gap-2 py-3">
                           <div className="min-w-0 flex-1 basis-64 space-y-1 break-all">
                             <p className="font-medium text-foreground">{row.number || row.linkPath.split("/").pop()}</p>
-                            <p>{mp.reasons[row.reason]}</p>
+                            {inlineResult === row ? (
+                              <p
+                                role={error ? "alert" : "status"}
+                                className={error ? "text-destructive" : "text-foreground"}
+                              >
+                                {error || (busy ? mp.checking : `${mp.stillUnbound} · ${mp.reasons[row.reason]}`)}
+                              </p>
+                            ) : (
+                              <p>{mp.reasons[row.reason]}</p>
+                            )}
                             <p>Link · {row.linkPath}</p>
                             {row.sourcePath && <p>Normal · {row.sourcePath}</p>}
                           </div>
@@ -217,16 +229,17 @@ export function EmbyDeletionPanel({ service }: { service: ServerApiContract["emb
                               disabled={busy || !status.moviePilot || info.running}
                               onClick={() =>
                                 void run(async () => {
+                                  setRecheck(row.fileId);
                                   try {
                                     const result = await service.recheckSource(target);
-                                    setMessage(mp.bound(result.verified, result.unverified));
+                                    if (result.verified) setMessage(mp.bound(result.verified, result.unverified));
                                   } finally {
                                     setStatus(await service.status());
                                   }
                                 })
                               }
                             >
-                              {mp.recheck}
+                              {busy && inlineResult === row ? mp.checking : mp.recheck}
                             </Button>
                             <Button
                               type="button"

@@ -27,7 +27,7 @@ import { AuthenticationError } from "./authService";
 import type { MaintenanceService } from "./maintenanceService";
 import type { ServerPersistenceService } from "./persistenceService";
 import type { RuntimeLogService } from "./runtimeLogService";
-import { moviePilotConnectionOf, readStrmBinding, StrmDeletionService } from "./strmDeletionService";
+import { moviePilotConnectionOf, readStrmBinding, StrmDeletionService, statIfPresent } from "./strmDeletionService";
 
 const MARKER_NAME = ".mdcz-library-id";
 const CONFIRMATION_MS = 5_000;
@@ -239,8 +239,23 @@ export class EmbyDeletionService {
         [linkPath, library.realPath],
         [source.sourcePath, library.source.realPath],
       ] as const;
-      const validate = async (name: string, root: string) => {
-        const stat = await lstat(name);
+      // Only a missing entry under a verified mount is safe to skip. A broken parent symlink is not.
+      const inspect = async (name: string, root: string) => {
+        let current = name;
+        while (true) {
+          const stat = await statIfPresent(current);
+          if (stat) {
+            if (current === name) return stat;
+            if (!isPathInside(root, filesystemPathKey(await realpath(current))))
+              throw new Error("STRM 目录已超出媒体库范围");
+            return null;
+          }
+          const parent = path.dirname(current);
+          if (parent === current) throw new Error("无法核验 STRM 目录");
+          current = parent;
+        }
+      };
+      const validate = async (name: string, root: string, stat: import("node:fs").Stats) => {
         if (
           !stat.isFile() ||
           stat.size > 64 * 1024 ||
@@ -251,22 +266,24 @@ export class EmbyDeletionService {
         )
           throw new Error(`本地 STRM 已变化，已停止删除：${name}`);
       };
-      for (const [name, root] of targets) await validate(name, root);
+      const present = [];
+      for (const [name, root] of targets) {
+        const stat = await inspect(name, root);
+        if (!stat) continue;
+        await validate(name, root, stat);
+        present.push([name, root] as const);
+      }
       // Stage both files on their own mounts so a failed check or transaction can restore the originals.
       try {
-        for (const [original, root] of targets) {
+        for (const [original, root] of present) {
           const temp = path.join(path.dirname(original), `.mdcz-delete-${randomUUID()}`);
           await rename(original, temp);
           parked.push({ original, temp });
-          await validate(temp, root);
+          await validate(temp, root, await lstat(temp));
         }
         await this.strm.assertMounts(library);
-        for (const { original } of parked) {
-          const replaced = await lstat(original).catch((error: NodeJS.ErrnoException) => {
-            if (error.code === "ENOENT") return null;
-            throw error;
-          });
-          if (replaced) throw new Error(`原路径出现新文件：${original}`);
+        for (const [original, root] of targets) {
+          if (await inspect(original, root)) throw new Error(`原路径出现新文件：${original}`);
         }
         check();
         repository.removeLocalRecords(file);

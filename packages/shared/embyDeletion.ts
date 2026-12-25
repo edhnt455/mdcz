@@ -72,7 +72,17 @@ export interface UnboundSource extends UnboundTarget {
   linkPath: string;
   sourcePath: string | null;
   number: string | null;
-  reason: "unchecked" | "missing" | "changed" | "invalid" | "notFound" | "ambiguous" | "noSource" | "failed";
+  reason:
+    | "unchecked"
+    | "missingLink"
+    | "missingNormal"
+    | "missingBoth"
+    | "changed"
+    | "invalid"
+    | "notFound"
+    | "ambiguous"
+    | "noSource"
+    | "failed";
 }
 
 export interface EmbyDeletionStatus {

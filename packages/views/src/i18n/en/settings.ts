@@ -243,8 +243,10 @@ export const settings = {
       remove: "Delete locally",
       confirm: "Confirm local deletion",
       warning:
-        "Permanently delete both local STRM files below and their library record. The 115 original and sidecars will be kept. Deletion stops if either file cannot be verified.",
-      removed: "Deleted both local STRMs and the library record. The 115 original was kept.",
+        "Permanently remove any remaining STRMs at these paths and the library record. Missing files are skipped. If an existing file cannot be verified, deletion stops. The 115 original and sidecars are kept.",
+      removed: "Local STRMs and library record cleared. The 115 original was kept.",
+      stillUnbound: "Check complete. Still unassociated.",
+      checking: "Checking…",
       last: "Last check",
       retry: "Next automatic retry",
       paused: "Automatic checks paused. Verify all sources manually after resolving the issue.",
@@ -255,7 +257,9 @@ export const settings = {
       empty: "No unassociated STRMs in the selected copy libraries.",
       reasons: {
         unchecked: "Unchecked or record changed",
-        missing: "Missing local file",
+        missingLink: "Link file missing",
+        missingNormal: "Normal file missing",
+        missingBoth: "Both Link and Normal files missing",
         changed: "Content differs from snapshot",
         invalid: "Playback URL does not match MP settings",
         notFound: "File absent from index",

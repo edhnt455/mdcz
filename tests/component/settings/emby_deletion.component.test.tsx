@@ -116,11 +116,22 @@ test("rechecks a single unbound file and confirms both local paths before deleti
   );
   await screen.getByRole("button", { name: "未关联 1" }).click();
   await expect.element(screen.getByText("索引中未找到对应文件")).toBeVisible();
+  let finish!: () => void;
+  service.recheckSource.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = () => resolve({ verified: 0, unverified: 1 });
+    }),
+  );
   await screen.getByRole("button", { name: "重新核验" }).click();
+  await expect.element(screen.getByRole("button", { name: "核验中…" })).toBeDisabled();
+  service.state.associations.unbound[0].reason = "missingLink";
+  finish();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("核验完成，仍未关联 · Link 文件已缺失");
   expect(service.recheckSource).toHaveBeenCalledExactlyOnceWith(target);
   expect(service.bindSources).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "直接删除" }).click();
   const dialog = screen.getByRole("dialog");
+  await expect.element(dialog).toHaveTextContent("已缺失的文件会跳过");
   await expect.element(dialog).toHaveTextContent("/Link/a.strm");
   await expect.element(dialog).toHaveTextContent("/Normal/b.strm");
   expect(service.deleteLocalSource).not.toHaveBeenCalled();

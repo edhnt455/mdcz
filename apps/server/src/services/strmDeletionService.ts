@@ -16,6 +16,12 @@ import {
 } from "@mdcz/shared/moviePilot";
 import { MoviePilotClient, MoviePilotRateLimitError } from "./moviePilotClient";
 
+export const statIfPresent = (name: string) =>
+  lstat(name).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
+
 const hash = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 
 type StoredMoviePilot = NonNullable<EmbyDeletionConfig["moviePilot"]>;
@@ -246,14 +252,15 @@ export class StrmDeletionService {
         unverified++;
         continue;
       }
-      attempt.reason = "missing";
       await this.assertMounts(library);
+      const [sourceStat, linkStat] = await Promise.all([statIfPresent(source.sourcePath), statIfPresent(entry.path)]);
+      if (!sourceStat || (!linkStat && !(deletedFileId && source.sha256))) {
+        attempt.reason = sourceStat ? "missingLink" : linkStat ? "missingNormal" : "missingBoth";
+        unverified++;
+        continue;
+      }
+      attempt.reason = "changed";
       try {
-        const sourceStat = await lstat(source.sourcePath);
-        const linkStat = await lstat(entry.path).catch((error: NodeJS.ErrnoException) => {
-          if (deletedFileId && source.sha256 && error.code === "ENOENT") return null;
-          throw error;
-        });
         if (
           !sourceStat.isFile() ||
           (linkStat && !linkStat.isFile()) ||
@@ -262,11 +269,9 @@ export class StrmDeletionService {
           !isPathInside(library.source.realPath, filesystemPathKey(await realpath(source.sourcePath))) ||
           (linkStat && !isPathInside(library.realPath, filesystemPathKey(await realpath(entry.path))))
         ) {
-          attempt.reason = "changed";
           unverified++;
           continue;
         }
-        attempt.reason = "changed";
         const sourceContent = await readFile(source.sourcePath);
         const sourceHash = hash(sourceContent);
         if (

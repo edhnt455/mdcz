@@ -834,9 +834,24 @@ describe("unbound STRM management", () => {
     await expect(f.service.deleteLocalSource(one)).rejects.toThrow("已关联");
     await expect(f.service.recheckSource({ ...two, version: "b".repeat(64) })).rejects.toThrow("已变化");
     expect(f.fetcher).not.toHaveBeenCalled();
+    await rm(two.linkPath);
+    expect(await f.service.recheckSource(two)).toEqual({ verified: 0, unverified: 1 });
+    expect((await f.service.status()).associations.unbound[0].reason).toBe("missingLink");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    await writeFile(two.linkPath, f.content);
     f.remote.files = [];
     expect(await f.service.recheckSource(two)).toEqual({ verified: 0, unverified: 1 });
     expect((await f.service.status()).associations.unbound[0].reason).toBe("notFound");
+    f.fetcher.mockClear();
+    await rm(two.sourcePath ?? "");
+    await f.service.recheckSource(two);
+    expect((await f.service.status()).associations.unbound[0].reason).toBe("missingNormal");
+    await rm(two.linkPath);
+    await f.service.recheckSource(two);
+    expect((await f.service.status()).associations.unbound[0].reason).toBe("missingBoth");
+    await f.service.deleteLocalSource(two);
+    expect(f.count("library_item_files")).toBe(1);
+    expect(f.fetcher).not.toHaveBeenCalled();
   });
 
   it("retains both files on validation or transaction failure, then removes only the selected pair locally", async () => {
@@ -868,6 +883,15 @@ describe("unbound STRM management", () => {
     for (const name of [other.sourcePath ?? "", other.linkPath]) expect(await readFile(name, "utf8")).toBe(f.content);
     expect((await f.service.status()).associations.unbound).toEqual([other]);
     expect(f.count("library_item_files")).toBe(1);
+    await rm(other.linkPath);
+    const remaining = other.sourcePath ?? "";
+    await writeFile(remaining, "replacement");
+    await expect(f.service.deleteLocalSource(other)).rejects.toThrow("已变化");
+    expect(await readFile(remaining, "utf8")).toBe("replacement");
+    await writeFile(remaining, f.content);
+    await f.service.deleteLocalSource(other);
+    await expect(readFile(remaining)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(f.count("library_item_files")).toBe(0);
     expect(f.fetcher).not.toHaveBeenCalled();
   });
 });

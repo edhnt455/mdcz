@@ -231,8 +231,10 @@ export const settings: Messages["settings"] = {
       remove: "直接删除",
       confirm: "确认删除本地文件",
       warning:
-        "永久删除以下两份本地 STRM 及对应入库记录。保留 115 云端原片和其他附属文件。任一文件无法核验时停止删除。",
-      removed: "已删除两份本地 STRM 及对应入库记录，115 原片已保留。",
+        "将永久删除以下路径中仍存在的 STRM 和对应入库记录。已缺失的文件会跳过，现有文件无法核验时停止。保留 115 原片和其他附属文件。",
+      removed: "已清理本地 STRM 和入库记录，115 原片已保留。",
+      stillUnbound: "核验完成，仍未关联",
+      checking: "核验中…",
       last: "上次核验",
       retry: "下次自动重试",
       paused: "自动核验已暂停，排查后请手动核验全部来源",
@@ -243,7 +245,9 @@ export const settings: Messages["settings"] = {
       empty: "当前已选复制媒体库没有未关联的 STRM。",
       reasons: {
         unchecked: "尚未核验或记录已变化",
-        missing: "本地文件缺失",
+        missingLink: "Link 文件已缺失",
+        missingNormal: "Normal 文件已缺失",
+        missingBoth: "Link 和 Normal 文件均已缺失",
         changed: "文件内容与快照不一致",
         invalid: "播放地址与 MP 配置不匹配",
         notFound: "索引中未找到对应文件",
