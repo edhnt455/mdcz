@@ -7,7 +7,7 @@ import type {
   DeletionJobList,
   DeletionRetryResponse,
 } from "./deletions";
-import type { EmbyDeletionSettings, EmbyDeletionStatus } from "./embyDeletion";
+import type { EmbyDeletionSettings, EmbyDeletionStatus, UnboundTarget } from "./embyDeletion";
 import type { LibraryEditJobDto, LibraryEditStartInput } from "./libraryEdit";
 import type { MaintenanceActiveSessionSnapshot } from "./maintenanceTasks";
 import type {
@@ -291,6 +291,8 @@ export interface ServerApiContract {
     reconcile(): Promise<{ queued: number }>;
     configureMoviePilot(input: MoviePilotSettings): Promise<EmbyDeletionStatus>;
     testMoviePilot(): Promise<{ storage: string }>;
+    recheckSource(input: UnboundTarget): Promise<{ verified: number; unverified: number }>;
+    deleteLocalSource(input: UnboundTarget): Promise<{ success: true }>;
     bindSources(): Promise<{ verified: number; unverified: number }>;
   };
   mediaRoots: {

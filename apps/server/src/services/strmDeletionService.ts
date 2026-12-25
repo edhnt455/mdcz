@@ -5,7 +5,7 @@ import path from "node:path";
 import { filesystemPathKey, isPathInside } from "@mdcz/media-store";
 import type { EmbyDeletionEventRow, EmbyDeletionLibraryBinding, EmbyDeletionRepository } from "@mdcz/persistence";
 import { parseStrmTarget } from "@mdcz/runtime/scrape/utils/strm";
-import type { EmbyDeletionConfig } from "@mdcz/shared/embyDeletion";
+import type { EmbyDeletionConfig, UnboundSource, UnboundTarget } from "@mdcz/shared/embyDeletion";
 import {
   type MoviePilotConnection,
   type MoviePilotSettings,
@@ -14,7 +14,7 @@ import {
   type StrmCloudBinding,
   type StrmSourceSnapshot,
 } from "@mdcz/shared/moviePilot";
-import { MoviePilotClient } from "./moviePilotClient";
+import { MoviePilotClient, MoviePilotRateLimitError } from "./moviePilotClient";
 
 const hash = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 
@@ -36,11 +36,89 @@ export const readStrmBinding = (repository: EmbyDeletionRepository, fileId: stri
   return row ? (JSON.parse(row.snapshotJson) as StrmCloudBinding) : undefined;
 };
 
+type SourceIndex = Awaited<ReturnType<MoviePilotClient["index"]>>;
+type UnmatchedSource = { version: string; retryAt: number; reason: UnboundSource["reason"] };
+const sourceVersion = (
+  file: { updatedAt: Date; strmSourceJson: string | null; retainedSourceIdentity: string | null; itemId: string },
+  link: string,
+  library: EmbyDeletionLibraryBinding,
+  connectionId?: string,
+) =>
+  hash(
+    JSON.stringify([
+      file.itemId,
+      file.updatedAt.getTime(),
+      file.strmSourceJson,
+      file.retainedSourceIdentity,
+      link,
+      library,
+      connectionId,
+    ]),
+  );
+type BindOptions = { automatic?: boolean; deletedFileId?: string; target?: UnboundTarget };
+
 export class StrmDeletionService {
+  private binding = false;
+  private lastAttemptAt: number | null = null;
+  private error: string | null = null;
+
+  private connectionId?: string;
+  private cached?: { index: SourceIndex; expiresAt: number };
+  private unmatched = new Map<string, UnmatchedSource>();
+  private failures = 0;
+  private retryAt = 0;
+
   constructor(
     private readonly readSettings: () => EmbyDeletionConfig,
     private readonly fetcher?: typeof fetch,
+    private readonly now: () => number = Date.now,
   ) {}
+
+  associations(repository: EmbyDeletionRepository) {
+    const settings = this.readSettings();
+    const connectionId = settings.moviePilot?.id;
+    const libraries = settings.libraries.filter((entry) => entry.source);
+    const unbound = repository
+      .knownFiles(libraries, { connectionId })
+      .map(({ file, path: linkPath, libraryId, number }): UnboundSource => {
+        const library = libraries.find((entry) => entry.id === libraryId);
+        if (!library) throw new Error("媒体库配置已变化");
+        const version = sourceVersion(file, linkPath, library, connectionId);
+        const previous = this.unmatched.get(file.id);
+        const sourcePath = file.strmSourceJson
+          ? (JSON.parse(file.strmSourceJson) as StrmSourceSnapshot).sourcePath
+          : file.retainedSourceIdentity;
+        return {
+          fileId: file.id,
+          version,
+          linkPath,
+          sourcePath,
+          number,
+          reason: !sourcePath ? "noSource" : previous?.version === version ? previous.reason : "unchecked",
+        };
+      });
+    const current = connectionId === this.connectionId;
+    return {
+      ...repository.associationCounts(connectionId),
+      unbound,
+      running: current && this.binding,
+      paused: current && this.retryAt === Infinity,
+      retryAt: current && Number.isFinite(this.retryAt) && this.retryAt > this.now() ? this.retryAt : null,
+      lastAttemptAt: current ? this.lastAttemptAt : null,
+      error: current ? this.error : null,
+    };
+  }
+
+  localTarget(repository: EmbyDeletionRepository, target: UnboundTarget) {
+    const settings = this.readSettings();
+    const libraries = settings.libraries.filter((entry) => entry.source);
+    const connectionId = settings.moviePilot?.id;
+    const [entry] = repository.knownFiles(libraries, { connectionId, fileId: target.fileId });
+    const library = libraries.find((binding) => binding.id === entry?.libraryId);
+    if (!entry || !library?.source || target.version !== sourceVersion(entry.file, entry.path, library, connectionId))
+      throw new Error("文件已关联或记录已变化，请刷新后重试");
+    return { ...entry, library };
+  }
 
   private client(connection: StoredMoviePilot): MoviePilotClient {
     return new MoviePilotClient(connection, connection.token, this.fetcher);
@@ -75,24 +153,87 @@ export class StrmDeletionService {
 
   async bind(
     repository: EmbyDeletionRepository,
-    deletedFileId?: string,
+    options: BindOptions = {},
   ): Promise<{ verified: number; unverified: number }> {
     const settings = this.readSettings();
     const connection = settings.moviePilot;
     if (!connection) throw new Error("请先配置 MoviePilot");
     if (repository.hasLiveScrapes()) throw new Error("请等待媒体任务结束后再绑定 STRM 来源");
-    const index = await this.client(connection).index(connection);
+    if (this.binding) {
+      if (options.automatic) return { verified: 0, unverified: 0 };
+      throw new Error("STRM 来源核验正在进行中");
+    }
+    if (this.connectionId !== connection.id) {
+      this.connectionId = connection.id;
+      this.cached = undefined;
+      this.unmatched.clear();
+      this.error = null;
+      this.lastAttemptAt = null;
+      this.failures = 0;
+      this.retryAt = 0;
+    }
+    if (options.automatic && this.now() < this.retryAt) return { verified: 0, unverified: 0 };
+    const selected = options.target ? this.localTarget(repository, options.target) : undefined;
+    this.binding = true;
+    try {
+      const result = await this.bindFiles(repository, settings, connection, options, selected);
+      if (!options.deletedFileId && !options.target) {
+        this.error = null;
+        this.failures = 0;
+        this.retryAt = 0;
+      }
+      return result;
+    } catch (error) {
+      this.cached = undefined;
+      this.failures++;
+      const paused = error instanceof MoviePilotRateLimitError || this.failures >= 3 || this.retryAt === Infinity;
+      const minutes = 5 * 2 ** (this.failures - 1);
+      this.retryAt = paused ? Infinity : this.now() + minutes * 60_000;
+      const hint = paused ? "已暂停自动核验，请排查后手动执行“核验 STRM 来源关联”" : `将在 ${minutes} 分钟后自动重试`;
+      this.error = error instanceof Error ? error.message : String(error);
+      throw new Error(`${this.error}（${hint}）`, { cause: error });
+    } finally {
+      this.binding = false;
+    }
+  }
+
+  private async bindFiles(
+    repository: EmbyDeletionRepository,
+    settings: EmbyDeletionConfig,
+    connection: StoredMoviePilot,
+    { automatic, deletedFileId, target }: BindOptions,
+    selected?: ReturnType<StrmDeletionService["localTarget"]>,
+  ) {
+    const libraries = settings.libraries.filter((binding) => binding.source);
+    const unmatched = target ? new Map(this.unmatched) : new Map<string, UnmatchedSource>();
+    if (this.cached && this.cached.expiresAt <= this.now()) this.cached = undefined;
+    let index = automatic ? this.cached?.index : undefined;
+    const cachedUntil = automatic ? this.cached?.expiresAt : undefined;
     let verified = 0;
     let unverified = 0;
-    for (const entry of repository.knownFiles(settings.libraries.filter((binding) => binding.source))) {
+    if (!libraries.length) return { verified, unverified };
+    const entries = selected
+      ? [selected]
+      : repository.knownFiles(libraries, automatic ? { connectionId: connection.id } : undefined);
+    for (const entry of entries) {
       if (deletedFileId && entry.file.id !== deletedFileId) continue;
       const library = settings.libraries.find((binding) => binding.id === entry.libraryId);
       if (!library?.source || path.extname(entry.path).toLowerCase() !== ".strm") continue;
-      const existing = readStrmBinding(repository, entry.file.id);
+      const existing = automatic || target ? undefined : readStrmBinding(repository, entry.file.id);
       if (existing?.connectionId === connection.id && existing.fileUpdatedAt === entry.file.updatedAt.getTime()) {
         verified++;
         continue;
       }
+      const version = sourceVersion(entry.file, entry.path, library, connection.id);
+      const previous = this.unmatched.get(entry.file.id);
+      if (automatic && previous?.version === version && this.now() < previous.retryAt) {
+        unmatched.set(entry.file.id, previous);
+        unverified++;
+        continue;
+      }
+      this.lastAttemptAt = this.now();
+      const attempt: UnmatchedSource = { version, retryAt: Infinity, reason: "noSource" };
+      unmatched.set(entry.file.id, attempt);
       const source = entry.file.strmSourceJson
         ? (JSON.parse(entry.file.strmSourceJson) as StrmSourceSnapshot)
         : entry.file.retainedSourceIdentity
@@ -105,6 +246,7 @@ export class StrmDeletionService {
         unverified++;
         continue;
       }
+      attempt.reason = "missing";
       await this.assertMounts(library);
       try {
         const sourceStat = await lstat(source.sourcePath);
@@ -119,8 +261,12 @@ export class StrmDeletionService {
           (linkStat && linkStat.size > 64 * 1024) ||
           !isPathInside(library.source.realPath, filesystemPathKey(await realpath(source.sourcePath))) ||
           (linkStat && !isPathInside(library.realPath, filesystemPathKey(await realpath(entry.path))))
-        )
-          throw new Error("STRM 文件类型或位置已变化");
+        ) {
+          attempt.reason = "changed";
+          unverified++;
+          continue;
+        }
+        attempt.reason = "changed";
         const sourceContent = await readFile(source.sourcePath);
         const sourceHash = hash(sourceContent);
         if (
@@ -130,8 +276,9 @@ export class StrmDeletionService {
           unverified++;
           continue;
         }
+        attempt.reason = "invalid";
         const playback = parseStrmTarget(sourceContent.toString("utf8"));
-        const url = playback ? new URL(playback) : undefined;
+        const url = playback && URL.canParse(playback) ? new URL(playback) : undefined;
         const expected = new URL("api/v1/plugin/P115StrmHelper/redirect_url", `${connection.baseUrl}/`);
         const pickcodes = url?.searchParams.getAll("pickcode");
         if (
@@ -146,11 +293,21 @@ export class StrmDeletionService {
           unverified++;
           continue;
         }
+        if (!index) {
+          attempt.reason = "failed";
+          this.unmatched.set(entry.file.id, { ...attempt, retryAt: 0 });
+          index = await this.client(connection).index(connection);
+          this.cached = { index, expiresAt: this.now() + 15 * 60_000 };
+        }
         const candidates = index.get(pickcodes[0]) ?? [];
+        // A new file may have arrived after the cached scan. Check once against a fresh index after expiry.
+        if (cachedUntil && !candidates.length) attempt.retryAt = cachedUntil;
+        attempt.reason = candidates.length ? "ambiguous" : "notFound";
         if (candidates.length !== 1 || candidates[0].target.size == null) {
           unverified++;
           continue;
         }
+        if (target) this.localTarget(repository, target);
         const current = repository.findFile(entry.path);
         if (
           !current ||
@@ -177,6 +334,7 @@ export class StrmDeletionService {
           snapshotJson: JSON.stringify(binding),
           blocked: false,
         });
+        unmatched.delete(entry.file.id);
         verified++;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -186,6 +344,7 @@ export class StrmDeletionService {
         throw error;
       }
     }
+    if (!deletedFileId) this.unmatched = unmatched;
     return { verified, unverified };
   }
 

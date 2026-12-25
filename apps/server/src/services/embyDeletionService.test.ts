@@ -201,8 +201,8 @@ const fixture = async (mode: "off" | "delete" | "observe" = "delete", cloud = fa
     Item: { Id: relativePath, Type: "Movie", IsFolder: false, Path: path.join(output, relativePath) },
     ...overrides,
   });
-  const advance = async (target = service) => {
-    now += 6_000;
+  const advance = async (target = service, elapsed = 6_000) => {
+    now += elapsed;
     await target.runDue();
   };
   const count = (table: string) =>
@@ -478,8 +478,9 @@ describe("Emby deletion sync", () => {
     });
     expect((await manual.service.status()).configured).toBe(false);
     expect(await readFile(path.join(manual.source, ".mdcz-library-id"), "utf8")).toMatch(/^mdcz:/u);
+    manual.fetcher.mockClear();
     expect(await manual.service.bindSources()).toEqual({ verified: 0, unverified: 0 });
-    expect(manual.remote.deleteCalls).toBe(0);
+    expect(manual.fetcher).not.toHaveBeenCalled();
     await expect(
       manual.service.configure({ mode: "observe", serverId: "emby-server", libraryIds: [manual.mediaLibrary.id] }),
     ).rejects.toThrow("Webhook");
@@ -533,7 +534,7 @@ describe("Emby deletion sync", () => {
   });
 });
 
-const strmFixture = async (mode: "delete" | "observe" = "delete", files = ["ABC-123.strm"]) => {
+const unboundFixture = async (mode: "delete" | "observe" = "delete", files = ["ABC-123.strm"]) => {
   const f = await fixture(mode, true);
   const content = "https://mp.test/api/v1/plugin/P115StrmHelper/redirect_url?pickcode=sample-pickcode\n";
   for (const name of files) {
@@ -541,9 +542,14 @@ const strmFixture = async (mode: "delete" | "observe" = "delete", files = ["ABC-
     await writeFile(path.join(f.output, name), content);
   }
   await f.addMovie("ABC-123", "movie", files);
+  return Object.assign(f, { content });
+};
+
+const strmFixture = async (mode: "delete" | "observe" = "delete", files = ["ABC-123.strm"]) => {
+  const f = await unboundFixture(mode, files);
   expect(await f.service.bindSources()).toEqual({ verified: files.length, unverified: 0 });
   await rm(path.join(f.output, files[0]));
-  return Object.assign(f, { event: f.notification(files[0], { Event: "deep.delete" }), content });
+  return Object.assign(f, { event: f.notification(files[0], { Event: "deep.delete" }) });
 };
 
 describe("copy STRM deep deletion", () => {
@@ -814,7 +820,112 @@ describe("copy STRM deep deletion", () => {
   });
 });
 
+describe("unbound STRM management", () => {
+  it("lists local records, verifies only the selected file and rejects outdated actions", async () => {
+    const f = await unboundFixture("observe", ["one.strm", "two.strm"]);
+    f.fetcher.mockClear();
+    const { unbound } = (await f.service.status()).associations;
+    expect(unbound).toHaveLength(2);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    const [one, two] = unbound;
+    expect(await f.service.recheckSource(one)).toEqual({ verified: 1, unverified: 0 });
+    expect((await f.service.status()).associations.unbound).toEqual([two]);
+    f.fetcher.mockClear();
+    await expect(f.service.deleteLocalSource(one)).rejects.toThrow("已关联");
+    await expect(f.service.recheckSource({ ...two, version: "b".repeat(64) })).rejects.toThrow("已变化");
+    expect(f.fetcher).not.toHaveBeenCalled();
+    f.remote.files = [];
+    expect(await f.service.recheckSource(two)).toEqual({ verified: 0, unverified: 1 });
+    expect((await f.service.status()).associations.unbound[0].reason).toBe("notFound");
+  });
+
+  it("retains both files on validation or transaction failure, then removes only the selected pair locally", async () => {
+    const f = await unboundFixture("delete", ["a.strm", "b.strm"]);
+    f.fetcher.mockClear();
+    const [first, other] = (await f.service.status()).associations.unbound;
+    const normal = first.sourcePath ?? "";
+    await writeFile(normal, "replacement");
+    await expect(f.service.deleteLocalSource(first)).rejects.toThrow("已变化");
+    expect(await readFile(first.linkPath, "utf8")).toBe(f.content);
+    expect(await readFile(normal, "utf8")).toBe("replacement");
+    await writeFile(normal, f.content);
+    f.database.sqlite
+      .prepare("UPDATE library_item_files SET retained_source_identity = ? WHERE id = ?")
+      .run(normal, other.fileId);
+    await expect(f.service.deleteLocalSource(first)).rejects.toThrow("引用");
+    f.database.sqlite
+      .prepare("UPDATE library_item_files SET retained_source_identity = ? WHERE id = ?")
+      .run(other.sourcePath, other.fileId);
+    f.database.sqlite.exec(
+      "CREATE TRIGGER reject_remove BEFORE DELETE ON library_item_files BEGIN SELECT RAISE(ABORT, 'write failed'); END",
+    );
+    await expect(f.service.deleteLocalSource(first)).rejects.toThrow("write failed");
+    f.database.sqlite.exec("DROP TRIGGER reject_remove");
+    for (const name of [normal, first.linkPath]) expect(await readFile(name, "utf8")).toBe(f.content);
+    expect(f.count("library_item_files")).toBe(2);
+    await f.service.deleteLocalSource(first);
+    for (const name of [normal, first.linkPath]) await expect(readFile(name)).rejects.toMatchObject({ code: "ENOENT" });
+    for (const name of [other.sourcePath ?? "", other.linkPath]) expect(await readFile(name, "utf8")).toBe(f.content);
+    expect((await f.service.status()).associations.unbound).toEqual([other]);
+    expect(f.count("library_item_files")).toBe(1);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+});
+
 describe("deletion scheduling", () => {
+  it("only scans for eligible changes and lets manual binding refresh unmatched sources", async () => {
+    const f = await unboundFixture();
+    const files = f.remote.files;
+    f.remote.files = [];
+    f.remote.listCalls = 0;
+    await f.advance();
+    expect(f.remote.listCalls).toBe(3);
+    expect(f.count("strm_cloud_bindings")).toBe(0);
+    expect(f.logger.warn).not.toHaveBeenCalled();
+    f.fetcher.mockClear();
+    f.remote.files = files;
+    for (const elapsed of [30_000, 900_000, 86_400_000]) await f.advance(f.service, elapsed);
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(await f.service.bindSources()).toEqual({ verified: 1, unverified: 0 });
+    f.fetcher.mockClear();
+    await f.addMovie("DEF-456", "second", ["shared.strm"]);
+    await f.advance(f.service, 30_000);
+    expect(f.count("strm_cloud_bindings")).toBe(1);
+    for (const dir of [f.output, f.source]) await writeFile(path.join(dir, "shared.strm"), f.content);
+    f.database.sqlite.prepare("UPDATE library_item_files SET updated_at = updated_at + 1 WHERE id = ?").run("second-0");
+    await f.advance(f.service, 30_000);
+    expect(f.count("strm_cloud_bindings")).toBe(2);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+
+  it("backs off failed scans, stops after three failures and pauses immediately on rate limits", async () => {
+    const f = await unboundFixture();
+    f.remote.failLists = true;
+    f.remote.listCalls = 0;
+    for (const [minutes, calls] of [
+      [1, 1],
+      [4, 1],
+      [1, 2],
+      [9, 2],
+      [1, 3],
+      [1440, 3],
+    ]) {
+      await f.advance(f.service, minutes * 60_000);
+      expect(f.remote.listCalls).toBe(calls);
+    }
+    f.remote.failLists = false;
+    expect(await f.service.bindSources()).toEqual({ verified: 1, unverified: 0 });
+    f.repository().clearUnblockedBindings();
+    f.fetcher
+      .mockClear()
+      .mockResolvedValueOnce(Response.json({ success: false, message: "115 风控冷却中", data: null }));
+    await f.advance(f.service, 900_000);
+    await f.advance(f.service, 86_400_000);
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    expect(f.logger.warn).toHaveBeenLastCalledWith(expect.stringContaining("已暂停自动核验"));
+    expect(await f.service.bindSources()).toEqual({ verified: 1, unverified: 0 });
+  });
+
   it("waits for delayed Link removal without losing either notification or its missing confirmation", async () => {
     const f = await strmFixture();
     const link = path.join(f.output, "ABC-123.strm");

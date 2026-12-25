@@ -291,6 +291,8 @@ export const api: ServerApiContract = {
     reconcile: () => trpcMutation("embyDeletion.reconcile"),
     configureMoviePilot: (input) => trpcMutation("embyDeletion.configureMoviePilot", input),
     testMoviePilot: () => trpcMutation("embyDeletion.testMoviePilot"),
+    recheckSource: (input) => trpcMutation("embyDeletion.recheckSource", input),
+    deleteLocalSource: (input) => trpcMutation("embyDeletion.deleteLocalSource", input),
     bindSources: () => trpcMutation("embyDeletion.bindSources"),
   },
   mediaRoots: {

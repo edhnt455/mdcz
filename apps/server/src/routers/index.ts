@@ -3,7 +3,7 @@ import { ScrapeRunnerError } from "@mdcz/runtime/scrape";
 import { containsStrmFiles } from "@mdcz/runtime/scrape/utils/strm";
 import { notificationsSchema } from "@mdcz/shared/config";
 import { deletionBatchInputSchema, deletionJobInputSchema } from "@mdcz/shared/deletions";
-import { embyDeletionSettingsSchema } from "@mdcz/shared/embyDeletion";
+import { embyDeletionSettingsSchema, unboundTargetSchema } from "@mdcz/shared/embyDeletion";
 import { libraryEditStartInputSchema } from "@mdcz/shared/libraryEdit";
 import {
   mediaLibraryIdInputSchema,
@@ -421,6 +421,12 @@ export const appRouter = t.router({
       .input(moviePilotSettingsSchema)
       .mutation(async ({ ctx, input }) => await ctx.services.embyDeletion.configureMoviePilot(input)),
     testMoviePilot: protectedProcedure.mutation(async ({ ctx }) => await ctx.services.embyDeletion.testMoviePilot()),
+    recheckSource: protectedProcedure
+      .input(unboundTargetSchema)
+      .mutation(({ ctx, input }) => ctx.services.embyDeletion.recheckSource(input)),
+    deleteLocalSource: protectedProcedure
+      .input(unboundTargetSchema)
+      .mutation(({ ctx, input }) => ctx.services.embyDeletion.deleteLocalSource(input)),
     bindSources: protectedProcedure.mutation(async ({ ctx }) => await ctx.services.embyDeletion.bindSources()),
   }),
   mediaRoots: t.router({

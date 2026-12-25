@@ -12,6 +12,8 @@ import {
 
 const MAX_ENTRIES = 10_000;
 
+export class MoviePilotRateLimitError extends Error {}
+
 export class MoviePilotClient {
   private storages?: { id: string; type: string }[];
 
@@ -46,6 +48,8 @@ export class MoviePilotClient {
       if (signal.aborted) throw new Error(`MoviePilot ${label}：请求超时或操作已取消`);
       throw new Error(`MoviePilot ${endpoint}：连接失败或响应丢失`);
     }
+    if (response.status === 429 || response.status === 403)
+      throw new MoviePilotRateLimitError(`MoviePilot ${label}：HTTP ${response.status}`);
     if (!response.ok) throw new Error(`MoviePilot ${label}：HTTP ${response.status}`);
     let bodyData: unknown;
     try {
@@ -55,6 +59,12 @@ export class MoviePilotClient {
       throw new Error(`MoviePilot ${endpoint}：JSON 响应无效`);
     }
     const parsed = moviePilotEnvelopeSchema.safeParse(bodyData);
+    if (
+      parsed.success &&
+      !parsed.data.success &&
+      /风控|冷却|频繁|限流|too many requests|rate limit|\b429\b/iu.test(parsed.data.message)
+    )
+      throw new MoviePilotRateLimitError(`MoviePilot ${endpoint}：上游限制访问`);
     if (!parsed.success || !parsed.data.success) throw new Error(`MoviePilot ${endpoint}：业务请求未成功`);
     this.options.onProgress?.(`MoviePilot ${label} 完成，耗时 ${((Date.now() - started) / 1000).toFixed(1)} 秒`);
     return { data: parsed.data.data, headers: response.headers };

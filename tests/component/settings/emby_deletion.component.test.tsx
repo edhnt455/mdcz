@@ -1,5 +1,6 @@
 import type { EmbyDeletionSettings, EmbyDeletionStatus } from "@mdcz/shared/embyDeletion";
 import type { MoviePilotSettings } from "@mdcz/shared/moviePilot";
+import { ConfirmDialogHost } from "@mdcz/views/common";
 import { EmbyDeletionPanel } from "@mdcz/views/settings/sections/EmbyDeletionPanel";
 import { expect, test, vi } from "vitest";
 import { render } from "vitest-browser-react";
@@ -11,9 +12,24 @@ const createService = () => {
     libraries: [{ id: "av", name: "AV", outputPath: "/volume4/Media/AV/Link" }],
     counts: { pending: 0, needs_review: 0 },
     moviePilot: null,
-    associations: { verified: 0, blocked: 0 },
+    associations: {
+      verified: 0,
+      blocked: 0,
+      paused: false,
+      running: false,
+      error: null,
+      retryAt: null,
+      lastAttemptAt: null,
+      unbound: [],
+    },
   };
   return {
+    state,
+    recheckSource: vi.fn(async () => ({ verified: 0, unverified: 1 })),
+    deleteLocalSource: vi.fn(async () => {
+      state.associations.unbound = [];
+      return { success: true as const };
+    }),
     origin: "http://nas:3838",
     status: vi.fn(async () => structuredClone(state)),
     configure: vi.fn(async (settings: EmbyDeletionSettings) => {
@@ -83,6 +99,34 @@ test("saves MP credentials without echoing them and verifies sources after savin
   expect(service.rotateSecret).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "核验 STRM 来源关联" }).click();
   await expect.poll(() => service.bindSources.mock.calls.length).toBe(1);
+});
+
+test("rechecks a single unbound file and confirms both local paths before deleting", async () => {
+  const service = createService();
+  await service.configureMoviePilot({ baseUrl: "https://mp.test", rootPath: "/Media/AV", storage: "u115" });
+  const target = { fileId: "test", version: "a".repeat(64) };
+  service.state.associations.unbound = [
+    { ...target, linkPath: "/Link/a.strm", sourcePath: "/Normal/b.strm", reason: "notFound", number: "ABC-123" },
+  ];
+  const screen = await render(
+    <>
+      <EmbyDeletionPanel service={service} />
+      <ConfirmDialogHost />
+    </>,
+  );
+  await screen.getByRole("button", { name: "未关联 1" }).click();
+  await expect.element(screen.getByText("索引中未找到对应文件")).toBeVisible();
+  await screen.getByRole("button", { name: "重新核验" }).click();
+  expect(service.recheckSource).toHaveBeenCalledExactlyOnceWith(target);
+  expect(service.bindSources).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "直接删除" }).click();
+  const dialog = screen.getByRole("dialog");
+  await expect.element(dialog).toHaveTextContent("/Link/a.strm");
+  await expect.element(dialog).toHaveTextContent("/Normal/b.strm");
+  expect(service.deleteLocalSource).not.toHaveBeenCalled();
+  await dialog.getByRole("button", { name: "直接删除" }).click();
+  await expect.element(screen.getByRole("button", { name: "未关联 0" })).toBeVisible();
+  expect(service.deleteLocalSource).toHaveBeenCalledExactlyOnceWith(target);
 });
 
 test("shows configuration failures without discarding edits and recovers after a successful save", async () => {

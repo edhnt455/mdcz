@@ -66,9 +66,27 @@ export type EmbyDeletionConfig = z.infer<typeof embyDeletionConfigSchema>;
 export type EmbyDeletionNotification = z.infer<typeof embyDeletionNotificationSchema>;
 export type EmbyDeletionState = "pending" | "completed" | "ignored" | "needs_review";
 
+export const unboundTargetSchema = z.object({ fileId: z.string().min(1), version: z.string().length(64) }).strict();
+export type UnboundTarget = z.infer<typeof unboundTargetSchema>;
+export interface UnboundSource extends UnboundTarget {
+  linkPath: string;
+  sourcePath: string | null;
+  number: string | null;
+  reason: "unchecked" | "missing" | "changed" | "invalid" | "notFound" | "ambiguous" | "noSource" | "failed";
+}
+
 export interface EmbyDeletionStatus {
   moviePilot: MoviePilotConnection | null;
-  associations: { verified: number; blocked: number };
+  associations: {
+    verified: number;
+    blocked: number;
+    unbound: UnboundSource[];
+    lastAttemptAt: number | null;
+    retryAt: number | null;
+    paused: boolean;
+    running: boolean;
+    error: string | null;
+  };
   settings: { mode: EmbyDeletionSettings["mode"]; serverId: string; libraryIds: string[] };
   configured: boolean;
   libraries: { id: string; name: string; outputPath: string }[];

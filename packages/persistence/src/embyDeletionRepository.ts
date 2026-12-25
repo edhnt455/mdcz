@@ -253,18 +253,31 @@ export class EmbyDeletionRepository {
       .get();
   }
 
-  knownFiles(bindings: readonly EmbyDeletionLibraryBinding[]) {
+  knownFiles(bindings: readonly EmbyDeletionLibraryBinding[], unbound?: { connectionId?: string; fileId?: string }) {
+    if (!bindings.length) return [];
     return this.database.db
-      .select({ file: libraryItemFiles, root: mediaRoots })
+      .select({ file: libraryItemFiles, root: mediaRoots, number: libraryItems.number })
       .from(libraryItemFiles)
       .innerJoin(mediaRoots, eq(libraryItemFiles.rootId, mediaRoots.id))
+      .innerJoin(libraryItems, eq(libraryItemFiles.itemId, libraryItems.id))
+      .where(
+        unbound
+          ? and(
+              unbound.fileId ? eq(libraryItemFiles.id, unbound.fileId) : undefined,
+              sql`lower(substr(${libraryItemFiles.rootRelativePath}, -5)) = '.strm' AND NOT EXISTS (
+          SELECT 1 FROM strm_cloud_bindings b WHERE b.file_id = ${libraryItemFiles.id}
+          AND (b.blocked = 1 OR (json_extract(b.snapshot_json, '$.connectionId') = ${unbound.connectionId ?? null}
+            AND json_extract(b.snapshot_json, '$.fileUpdatedAt') = ${libraryItemFiles.updatedAt})))`,
+            )
+          : undefined,
+      )
       .all()
-      .flatMap(({ file, root }) => {
+      .flatMap(({ file, root, number }) => {
         const absolutePath = filesystemPathKey(path.resolve(root.hostPath, file.rootRelativePath));
         const binding = bindings.find(
           (binding) => absolutePath !== binding.outputPath && isPathInside(binding.outputPath, absolutePath),
         );
-        return binding ? [{ file, path: absolutePath, libraryId: binding.id }] : [];
+        return binding ? [{ file, path: absolutePath, libraryId: binding.id, number }] : [];
       });
   }
 
@@ -361,35 +374,69 @@ export class EmbyDeletionRepository {
         this.finish(event.id, "ignored", "file_record_changed", now);
         return false;
       }
-      const item = this.database.db.select().from(libraryItems).where(eq(libraryItems.id, file.itemId)).get();
-      if (!item) throw new Error("Emby 删除目标影片不存在");
-      this.database.db
-        .delete(pendingItems)
-        .where(and(eq(pendingItems.rootId, file.rootId), eq(pendingItems.relativePath, file.rootRelativePath)))
-        .run();
-      new LibraryRepository(this.database).removeFile(file.id);
-      const number = item.number?.trim().toUpperCase();
-      if (
-        number &&
-        !this.database.db
-          .select({ id: libraryItems.id })
-          .from(libraryItems)
-          .where(sql`upper(trim(${libraryItems.number})) = ${number}`)
-          .limit(1)
-          .get() &&
-        !this.database.db
-          .select({ id: pendingItems.id })
-          .from(pendingItems)
-          .where(sql`upper(trim(${pendingItems.number})) = ${number}`)
-          .limit(1)
-          .get()
-      ) {
-        this.database.db.delete(siteResults).where(eq(siteResults.number, number)).run();
-      }
+      this.removeRecords(file);
       this.update(event.id, { step: "completed" });
       this.finish(event.id, "completed", "records_removed", now);
       return true;
     })();
+  }
+
+  assertLocalRemoval(file: typeof libraryItemFiles.$inferSelect, sourcePath: string) {
+    if (
+      this.database.sqlite
+        .prepare(`
+      SELECT 1 FROM library_item_files WHERE id <> ? AND (
+        retained_source_identity = ? OR entry_identity = ? OR json_extract(strm_source_json, '$.sourcePath') = ?)
+      UNION ALL SELECT 1 FROM strm_cloud_bindings WHERE file_id <> ? AND source_path = ?
+    `)
+        .get(file.id, sourcePath, sourcePath, sourcePath, file.id, sourcePath)
+    )
+      throw new Error("Normal 来源仍被其他记录引用");
+    if (
+      this.database.sqlite
+        .prepare(`
+      SELECT 1 FROM emby_deletion_events WHERE file_id = ? AND status IN ('pending','needs_review')
+      UNION ALL SELECT 1 FROM pending_items p LEFT JOIN pending_actions a ON a.item_id = p.id
+        WHERE p.root_id = ? AND p.relative_path = ? AND (p.deletion_json IS NOT NULL OR a.status IN ('queued','running','retrying'))
+    `)
+        .get(file.id, file.rootId, file.rootRelativePath)
+    )
+      throw new Error("此文件还有未完成的处理任务");
+  }
+
+  removeLocalRecords(file: typeof libraryItemFiles.$inferSelect) {
+    this.database.sqlite.transaction(() => {
+      this.database.db.delete(strmCloudBindings).where(eq(strmCloudBindings.fileId, file.id)).run();
+      this.removeRecords(file);
+    })();
+  }
+
+  private removeRecords(file: typeof libraryItemFiles.$inferSelect) {
+    const item = this.database.db.select().from(libraryItems).where(eq(libraryItems.id, file.itemId)).get();
+    if (!item) throw new Error("Emby 删除目标影片不存在");
+    this.database.db
+      .delete(pendingItems)
+      .where(and(eq(pendingItems.rootId, file.rootId), eq(pendingItems.relativePath, file.rootRelativePath)))
+      .run();
+    new LibraryRepository(this.database).removeFile(file.id);
+    const number = item.number?.trim().toUpperCase();
+    if (
+      number &&
+      !this.database.db
+        .select({ id: libraryItems.id })
+        .from(libraryItems)
+        .where(sql`upper(trim(${libraryItems.number})) = ${number}`)
+        .limit(1)
+        .get() &&
+      !this.database.db
+        .select({ id: pendingItems.id })
+        .from(pendingItems)
+        .where(sql`upper(trim(${pendingItems.number})) = ${number}`)
+        .limit(1)
+        .get()
+    ) {
+      this.database.db.delete(siteResults).where(eq(siteResults.number, number)).run();
+    }
   }
 
   pruneCompleted(now: number): void {

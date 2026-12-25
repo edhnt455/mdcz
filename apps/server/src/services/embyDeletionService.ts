@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { lstat, readFile, realpath, writeFile } from "node:fs/promises";
+import { link, lstat, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { filesystemPathKey, isPathInside } from "@mdcz/media-store";
 import { type EmbyDeletionEventRow, type EmbyDeletionLibraryBinding, EmbyDeletionRepository } from "@mdcz/persistence";
@@ -14,8 +14,14 @@ import {
   embyDeletionConfigSchema,
   embyDeletionNotificationSchema,
   embyDeletionSettingsSchema,
+  type UnboundTarget,
 } from "@mdcz/shared/embyDeletion";
-import { type MoviePilotSettings, moviePilotResourceIdentity, type StrmCloudBinding } from "@mdcz/shared/moviePilot";
+import {
+  type MoviePilotSettings,
+  moviePilotResourceIdentity,
+  type StrmCloudBinding,
+  type StrmSourceSnapshot,
+} from "@mdcz/shared/moviePilot";
 import type { TaskEventBus } from "../taskEvents";
 import { AuthenticationError } from "./authService";
 import type { MaintenanceService } from "./maintenanceService";
@@ -50,14 +56,14 @@ export class EmbyDeletionService {
   private dispatching = false;
   private closed = false;
   readonly processing = new Map<string, Promise<void>>();
-  private lastBindingAt = 0;
+  private nextBindingCheckAt = 0;
   private stored: EmbyDeletionConfig = embyDeletionConfigSchema.parse({});
   private readonly now: () => number;
   private readonly strm: StrmDeletionService;
 
   constructor(private readonly deps: Dependencies) {
     this.now = deps.now ?? Date.now;
-    this.strm = new StrmDeletionService(() => this.stored, deps.moviePilotFetch);
+    this.strm = new StrmDeletionService(() => this.stored, deps.moviePilotFetch, this.now);
   }
 
   private async load(): Promise<EmbyDeletionConfig> {
@@ -80,7 +86,7 @@ export class EmbyDeletionService {
     const activity = repository.status();
     return {
       moviePilot: moviePilotConnectionOf(settings.moviePilot),
-      associations: repository.associationCounts(settings.moviePilot?.id),
+      associations: this.strm.associations(repository),
       settings: {
         mode: settings.mode,
         serverId: settings.serverId,
@@ -187,6 +193,107 @@ export class EmbyDeletionService {
     return await this.strm.bind(await this.repository());
   }
 
+  async recheckSource(target: UnboundTarget) {
+    if (this.deps.maintenance.isBusy) throw new Error("请等待维护任务结束后再核验");
+    await this.load();
+    return this.strm.bind(await this.repository(), { target });
+  }
+
+  async deleteLocalSource(target: UnboundTarget) {
+    const repository = await this.repository();
+    await this.load();
+    const { file, path: linkPath, library } = this.strm.localTarget(repository, target);
+    const source = file.strmSourceJson ? (JSON.parse(file.strmSourceJson) as StrmSourceSnapshot) : undefined;
+    if (
+      !source?.sha256 ||
+      !library.source ||
+      !path.isAbsolute(source.sourcePath) ||
+      path.extname(source.sourcePath).toLowerCase() !== ".strm" ||
+      ![library.source.path, library.source.realPath].some((root) => isPathInside(root, source.sourcePath)) ||
+      (file.retainedSourceIdentity && file.retainedSourceIdentity !== source.sourcePath) ||
+      source.sourcePath === linkPath
+    )
+      throw new Error("无法核验 Normal 来源快照或路径，已停止删除");
+    const check = () => {
+      if (this.closed || this.deps.maintenance.isBusy || repository.hasLiveScrapes())
+        throw new Error("请等待媒体或维护任务结束");
+      this.strm.localTarget(repository, target);
+      repository.assertLocalRemoval(file, source.sourcePath);
+    };
+    const releaseTask = tryAcquireMediaTask([movieTaskKey(file.itemId), `file:${file.id}`], "删除本地 STRM");
+    if (!releaseTask) throw new Error("此影片正在处理中");
+    let release: (() => void) | undefined;
+    const parked: { original: string; temp: string }[] = [];
+    try {
+      release = mediaPathOwnership.acquireAll([linkPath, source.sourcePath]);
+      check();
+      const current = (await this.deps.libraries.list()).find((row) => row.id === library.id);
+      if (
+        current?.placement !== "copy" ||
+        filesystemPathKey(current.sourcePath) !== library.source.path ||
+        filesystemPathKey(current.outputPath) !== library.outputPath
+      )
+        throw new Error("复制媒体库配置已变化，请重新保存联动设置");
+      await this.strm.assertMounts(library);
+      const targets = [
+        [linkPath, library.realPath],
+        [source.sourcePath, library.source.realPath],
+      ] as const;
+      const validate = async (name: string, root: string) => {
+        const stat = await lstat(name);
+        if (
+          !stat.isFile() ||
+          stat.size > 64 * 1024 ||
+          !isPathInside(root, filesystemPathKey(await realpath(name))) ||
+          createHash("sha256")
+            .update(await readFile(name))
+            .digest("hex") !== source.sha256
+        )
+          throw new Error(`本地 STRM 已变化，已停止删除：${name}`);
+      };
+      for (const [name, root] of targets) await validate(name, root);
+      // Stage both files on their own mounts so a failed check or transaction can restore the originals.
+      try {
+        for (const [original, root] of targets) {
+          const temp = path.join(path.dirname(original), `.mdcz-delete-${randomUUID()}`);
+          await rename(original, temp);
+          parked.push({ original, temp });
+          await validate(temp, root);
+        }
+        await this.strm.assertMounts(library);
+        for (const { original } of parked) {
+          const replaced = await lstat(original).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return null;
+            throw error;
+          });
+          if (replaced) throw new Error(`原路径出现新文件：${original}`);
+        }
+        check();
+        repository.removeLocalRecords(file);
+      } catch (cause) {
+        const restored = await Promise.allSettled(
+          parked.map(async ({ original, temp }) => {
+            await link(temp, original);
+            await unlink(temp);
+          }),
+        );
+        const remaining = parked.filter((_, index) => restored[index].status === "rejected");
+        if (remaining.length)
+          throw new Error(`无法自动还原，请检查暂存文件：${remaining.map((item) => item.temp).join("、")}`, { cause });
+        throw cause;
+      }
+      this.deps.invalidateAvailability();
+      this.deps.taskEvents.invalidate("library", "pending");
+      const cleaned = await Promise.allSettled(parked.map((item) => unlink(item.temp)));
+      const left = parked.filter((_, index) => cleaned[index].status === "rejected");
+      if (left.length) throw new Error(`记录已移除，暂存文件清理失败：${left.map((item) => item.temp).join("、")}`);
+      return { success: true as const };
+    } finally {
+      release?.();
+      releaseTask();
+    }
+  }
+
   async retry(id: string): Promise<{ success: true }> {
     if (this.processing.has(id)) throw new Error("删除任务正在运行");
     const repository = await this.repository();
@@ -203,7 +310,7 @@ export class EmbyDeletionService {
         event.eventAt < file.updatedAt.getTime() - 60_000
       )
         throw new Error("无法核验此影片的删除通知日期");
-      const result = await this.strm.bind(repository, file.id);
+      const result = await this.strm.bind(repository, { deletedFileId: file.id });
       const binding = readStrmBinding(repository, file.id);
       if (!result.verified || !binding) throw new Error("无法核验此影片的 Normal 来源");
       repository.update(id, { snapshotJson: JSON.stringify(binding) });
@@ -410,18 +517,11 @@ export class EmbyDeletionService {
         !repository.hasCloudWork() &&
         !repository.hasLiveScrapes() &&
         !this.deps.maintenance.isBusy &&
-        this.now() - this.lastBindingAt >= 30_000 &&
-        repository
-          .knownFiles(settings.libraries.filter((binding) => binding.source))
-          .some(
-            ({ file, path: filePath }) =>
-              path.extname(filePath).toLowerCase() === ".strm" &&
-              readStrmBinding(repository, file.id)?.fileUpdatedAt !== file.updatedAt.getTime(),
-          )
+        this.now() >= this.nextBindingCheckAt
       ) {
-        this.lastBindingAt = this.now();
+        this.nextBindingCheckAt = this.now() + 30_000;
         try {
-          await this.bindSources();
+          await this.strm.bind(repository, { automatic: true });
         } catch (error) {
           this.deps.logger.warn(`STRM 关联核验失败：${error instanceof Error ? error.message : String(error)}`);
         }
